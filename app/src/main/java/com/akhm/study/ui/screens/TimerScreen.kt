@@ -75,7 +75,7 @@ fun TimerScreen(
     val isRunning = active?.isRunning == true
     val isPaused = active != null && !active.isRunning
     val elapsedMs = active?.elapsedAt(nowMs) ?: 0L
-    val todayMs = StudyStatsEngine.todayTotalMs(archive, nowMs)
+    val todayMs = StudyStatsEngine.compute(archive, nowMs).todayCombinedMs
 
     var subject by rememberSaveable { mutableStateOf(active?.subject.orEmpty()) }
     LaunchedEffect(active?.id) {
