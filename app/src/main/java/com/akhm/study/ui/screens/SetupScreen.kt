@@ -159,7 +159,7 @@ fun SetupScreen(
         Spacer(Modifier.height(18.dp))
 
         Text(
-            text = "${stringResource(R.string.welcome_made_by)}  •  ${stringResource(R.string.welcome_instagram_label)}",
+            text = "${stringResource(R.string.welcome_credit)}  •  ${stringResource(R.string.welcome_instagram_label)}",
             color = palette.accent,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.5.sp,
