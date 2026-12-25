@@ -55,7 +55,7 @@ class StudyEngineTest {
         )
         val archive = StudyArchive(blocks = listOf(existingBlock), updatedAt = baseNow)
 
-        assertNotNull(StudyValidator.validateMissedBlock(baseNow - 10_000L, baseNow + 2_000L, archive, baseNow))
+        assertNotNull(StudyValidator.validateMissedBlock(baseNow - 10_000L, baseNow + StudyTime.FUTURE_SKEW_MS + 1_000L, archive, baseNow))
         assertNotNull(
             StudyValidator.validateMissedBlock(
                 baseNow - StudyTime.MAX_MISSED_BLOCK_MS - 1_000L,
