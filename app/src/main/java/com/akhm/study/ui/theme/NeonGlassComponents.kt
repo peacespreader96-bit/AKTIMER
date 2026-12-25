@@ -1,7 +1,6 @@
 package com.akhm.study.ui.theme
 
-import android.provider.Settings
-import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,539 +10,397 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
-enum class PillTone {
-    NEUTRAL,
-    LIVE,
-    WARN,
-    INFO
-}
-
+/**
+ * CHRONO//GLASS liquid-mirror ambient backdrop:
+ * - Deep navy/indigo gradient base
+ * - 3 slowly drifting radial glow orbs (cyan, violet, warm sand amber)
+ * - Subtle 36dp HUD grid faded toward edges
+ * - Smooth vertical cyan mirror scanline sweep
+ */
 @Composable
-fun rememberReducedMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        val scale = runCatching {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f
-            )
-        }.getOrDefault(1f)
-        scale == 0f
-    }
-}
+fun NeonGlassBackdrop(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val palette = LocalNeonPalette.current
+    val infinite = rememberInfiniteTransition(label = "chronoBackdrop")
 
-@Composable
-fun NeonGlassBackdrop(modifier: Modifier = Modifier) {
-    val colors = LocalAkhmColors.current
-    val reducedMotion = rememberReducedMotion()
+    val drift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2.0 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 24_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "orbDrift"
+    )
+    val scanProgress by infinite.animateFloat(
+        initialValue = -0.15f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 9_500, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "mirrorScanline"
+    )
 
-    val drift1: Float
-    val drift2: Float
-    if (reducedMotion) {
-        drift1 = 0f
-        drift2 = 0f
-    } else {
-        val transition = rememberInfiniteTransition(label = "orbDrift")
-        val a1 by transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 22_000, easing = LinearOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "orb1"
-        )
-        val a2 by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 24_000, easing = LinearOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "orb2"
-        )
-        drift1 = a1
-        drift2 = a2
-    }
-
-    Canvas(
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.bg)
-    ) {
-        val w = size.width
-        val h = size.height
-
-        val r1 = maxOf(w * 0.46f, 300.dp.toPx())
-        val c1 = Offset(-0.10f * w + drift1 * 0.08f * w, -0.08f * h + drift1 * 0.06f * h)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colors.orbCyan.copy(alpha = 0.34f), Color.Transparent),
-                center = c1,
-                radius = r1
-            ),
-            radius = r1,
-            center = c1
-        )
-
-        val r2 = maxOf(w * 0.50f, 320.dp.toPx())
-        val c2 = Offset(1.08f * w - drift2 * 0.08f * w, 1.06f * h - drift2 * 0.06f * h)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colors.orbViolet.copy(alpha = 0.32f), Color.Transparent),
-                center = c2,
-                radius = r2
-            ),
-            radius = r2,
-            center = c2
-        )
-
-        val step = 38.dp.toPx()
-        val stroke = 1.dp.toPx()
-        var x = 0f
-        while (x <= w) {
-            drawLine(colors.matrixLine, Offset(x, 0f), Offset(x, h * 0.90f), strokeWidth = stroke)
-            x += step
-        }
-        var y = 0f
-        while (y <= h * 0.90f) {
-            val fade = (1f - (y / (h * 0.90f))).coerceIn(0f, 1f)
-            drawLine(
-                colors.matrixLine.copy(alpha = colors.matrixLine.alpha * fade),
-                Offset(0f, y),
-                Offset(w, y),
-                strokeWidth = stroke
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(palette.bg0, palette.bg1, palette.bg0)
+                )
             )
-            y += step
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // 1. Drifting radial ambient orbs (cyan, violet, warm sand)
+            val orb1Center = Offset(
+                x = w * (0.16f + 0.05f * cos(drift)),
+                y = h * (0.14f + 0.04f * sin(drift))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.orbCyan, Color.Transparent),
+                    center = orb1Center,
+                    radius = w * 0.72f
+                ),
+                radius = w * 0.72f,
+                center = orb1Center
+            )
+
+            val orb2Center = Offset(
+                x = w * (0.86f + 0.05f * sin(drift * 0.8f)),
+                y = h * (0.34f + 0.05f * cos(drift * 0.8f))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.orbViolet, Color.Transparent),
+                    center = orb2Center,
+                    radius = w * 0.68f
+                ),
+                radius = w * 0.68f,
+                center = orb2Center
+            )
+
+            val orb3Center = Offset(
+                x = w * (0.52f + 0.06f * cos(drift + 1.8f)),
+                y = h * (0.86f + 0.04f * sin(drift + 1.8f))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(palette.orbAmber, Color.Transparent),
+                    center = orb3Center,
+                    radius = w * 0.62f
+                ),
+                radius = w * 0.62f,
+                center = orb3Center
+            )
+
+            // 2. Subtle 36dp HUD grid
+            val step = 36.dp.toPx()
+            var x = 0f
+            while (x <= w) {
+                val edgeFade = 1f - kotlin.math.abs((x / w) - 0.5f) * 1.4f
+                if (edgeFade > 0.08f) {
+                    drawLine(
+                        color = palette.gridLine.copy(alpha = palette.gridLine.alpha * edgeFade),
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = 1f
+                    )
+                }
+                x += step
+            }
+            var y = 0f
+            while (y <= h) {
+                val edgeFade = 1f - kotlin.math.abs((y / h) - 0.45f) * 1.35f
+                if (edgeFade > 0.08f) {
+                    drawLine(
+                        color = palette.gridLine.copy(alpha = palette.gridLine.alpha * edgeFade),
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1f
+                    )
+                }
+                y += step
+            }
+
+            // 3. Moving horizontal mirror scanline
+            val scanY = h * scanProgress
+            val bandHalf = 28.dp.toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        palette.accent.copy(alpha = if (palette.isDark) 0.07f else 0.04f),
+                        Color.Transparent
+                    ),
+                    startY = scanY - bandHalf,
+                    endY = scanY + bandHalf
+                ),
+                topLeft = Offset(0f, scanY - bandHalf),
+                size = androidx.compose.ui.geometry.Size(w, bandHalf * 2f)
+            )
         }
+        content()
     }
 }
 
+/**
+ * Liquid-mirror glass card with crisp top glass rim, subtle cyan/violet border,
+ * and gentle diagonal specular sheen.
+ */
 @Composable
 fun GlassPanel(
     modifier: Modifier = Modifier,
+    strong: Boolean = false,
     cornerRadius: Dp = 24.dp,
-    elevated: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(20.dp),
-    content: @Composable ColumnScope.() -> Unit
+    highlightBorder: Boolean = false,
+    content: @Composable BoxScope.() -> Unit
 ) {
-    val colors = LocalAkhmColors.current
+    val palette = LocalNeonPalette.current
     val shape = RoundedCornerShape(cornerRadius)
-    val highlightBrush = remember(colors.line2, colors.violet) {
-        Brush.horizontalGradient(
-            listOf(Color.Transparent, colors.line2, colors.violet.copy(alpha = 0.32f), Color.Transparent)
+    val baseFill = if (strong) palette.glassStrong else palette.glass
+    val borderBrush = if (highlightBorder) {
+        Brush.linearGradient(
+            colors = listOf(palette.lineBright, palette.accent2.copy(alpha = 0.45f), palette.glassEdge)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(palette.glassEdge, palette.line, palette.line.copy(alpha = 0.55f))
         )
     }
 
-    Surface(
+    Box(
         modifier = modifier
             .clip(shape)
-            .drawWithContent {
-                drawContent()
-                drawRect(
-                    brush = highlightBrush,
-                    topLeft = Offset.Zero,
-                    size = Size(size.width, 1.dp.toPx())
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(
+                        baseFill,
+                        baseFill.copy(alpha = (baseFill.alpha * 0.92f).coerceIn(0.4f, 0.95f))
+                    )
                 )
-            },
-        shape = shape,
-        color = if (elevated) colors.glass2 else colors.glass,
-        border = BorderStroke(1.dp, colors.line),
-        shadowElevation = if (colors.isDark) 0.dp else 6.dp
+            )
+            .drawBehind {
+                // Diagonal liquid-mirror top-left sheen
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = if (palette.isDark) 0.07f else 0.35f),
+                            Color.Transparent,
+                            palette.accent.copy(alpha = if (palette.isDark) 0.04f else 0.03f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
+                    )
+                )
+            }
+            .border(width = 1.dp, brush = borderBrush, shape = shape),
+        content = content
+    )
+}
+
+@Composable
+fun HudSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNeonPalette.current
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content
+        Text(
+            text = "//",
+            color = palette.accent,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = text.uppercase(),
+            color = palette.mute,
+            style = MaterialTheme.typography.labelSmall,
+            letterSpacing = 1.6.sp
         )
     }
 }
 
 @Composable
-fun NeonPill(
+fun NeonPrimaryButton(
     text: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    tone: PillTone = PillTone.NEUTRAL,
-    showPulseDot: Boolean = false
+    enabled: Boolean = true,
+    accentOverride: Color? = null
 ) {
-    val colors = LocalAkhmColors.current
-    val bg: Color
-    val border: Color
-    val ink: Color
-    val dotColor: Color
-    when (tone) {
-        PillTone.LIVE -> {
-            bg = colors.mint.copy(alpha = 0.08f)
-            border = colors.mint.copy(alpha = 0.34f)
-            ink = colors.mint
-            dotColor = colors.mint
-        }
-        PillTone.WARN -> {
-            bg = colors.amber.copy(alpha = 0.08f)
-            border = colors.amber.copy(alpha = 0.32f)
-            ink = colors.amber
-            dotColor = colors.amber
-        }
-        PillTone.INFO -> {
-            bg = colors.cyan.copy(alpha = 0.09f)
-            border = colors.line2
-            ink = colors.cyan
-            dotColor = colors.cyan
-        }
-        PillTone.NEUTRAL -> {
-            bg = colors.ink.copy(alpha = 0.04f)
-            border = colors.line
-            ink = colors.muted
-            dotColor = colors.mint
+    val palette = LocalNeonPalette.current
+    val shape = RoundedCornerShape(16.dp)
+    val startColor = accentOverride ?: palette.accent
+    val endColor = if (accentOverride != null) accentOverride.copy(alpha = 0.85f) else palette.accent2
+    val fgColor = if (accentOverride == null && palette.isDark) Color(0xFF04101D) else Color.White
+
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        shape = shape,
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.Transparent,
+            disabledContainerColor = palette.line
+        ),
+        modifier = modifier.height(50.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    if (enabled) {
+                        Brush.horizontalGradient(listOf(startColor, endColor))
+                    } else {
+                        Brush.horizontalGradient(listOf(palette.line, palette.line))
+                    },
+                    shape = shape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = if (enabled) fgColor else palette.mute,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.5.sp,
+                letterSpacing = 0.8.sp
+            )
         }
     }
+}
 
+@Composable
+fun NeonSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalNeonPalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (enabled) palette.glassEdge else palette.line),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = palette.glassStrong.copy(alpha = 0.55f),
+            contentColor = palette.ink
+        ),
+        modifier = modifier.height(50.dp)
+    ) {
+        Text(
+            text = text,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            letterSpacing = 0.5.sp
+        )
+    }
+}
+
+@Composable
+fun NeonDangerButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = LocalNeonPalette.current
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, if (enabled) palette.bad.copy(alpha = 0.7f) else palette.line),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = palette.bad.copy(alpha = 0.14f),
+            contentColor = palette.bad
+        ),
+        modifier = modifier.height(48.dp)
+    ) {
+        Text(
+            text = text,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNeonPalette.current
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, border, CircleShape)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
+            .background(palette.glassStrong)
+            .border(1.dp, dotColor.copy(alpha = 0.42f), CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (showPulseDot) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor)
-            )
-            Spacer(modifier = Modifier.width(7.dp))
-        }
-        Text(
-            text = text,
-            color = ink,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun PrimaryGradientButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val shape = RoundedCornerShape(14.dp)
-    val gradient = remember {
-        Brush.horizontalGradient(
-            listOf(Color(0xFF147D9E), Color(0xFF475FBD), Color(0xFF8652B7))
-        )
-    }
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 140.dp, minHeight = 48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(shape)
-            .background(gradient)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun SoftActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val colors = LocalAkhmColors.current
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 120.dp, minHeight = 48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(shape)
-            .background(colors.cyan.copy(alpha = 0.08f))
-            .border(1.dp, colors.cyan.copy(alpha = 0.26f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = colors.cyan,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun GhostActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val colors = LocalAkhmColors.current
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 120.dp, minHeight = 48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(shape)
-            .background(colors.ink.copy(alpha = 0.04f))
-            .border(1.dp, colors.line, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = colors.ink,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun DangerActionButton(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true
-) {
-    val colors = LocalAkhmColors.current
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .defaultMinSize(minWidth = 120.dp, minHeight = 48.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .clip(shape)
-            .background(colors.red.copy(alpha = 0.10f))
-            .border(1.dp, colors.red.copy(alpha = 0.30f), shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = colors.red,
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-fun IconGlassButton(
-    symbol: String,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalAkhmColors.current
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(shape)
-            .background(colors.ink.copy(alpha = 0.04f))
-            .border(1.dp, colors.line, shape)
-            .clickable(role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = symbol,
-            color = colors.ink,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-@Composable
-fun MetricGlassCard(
-    label: String,
-    value: String,
-    description: String,
-    modifier: Modifier = Modifier
-) {
-    val colors = LocalAkhmColors.current
-    GlassPanel(
-        modifier = modifier.defaultMinSize(minHeight = 114.dp),
-        contentPadding = PaddingValues(18.dp)
-    ) {
-        Text(
-            text = label,
-            color = colors.muted,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            letterSpacing = 1.4.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = value,
-            color = colors.cyan,
-            style = TextStyle(
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 24.sp,
-                fontFeatureSettings = "tnum"
-            ),
-            modifier = Modifier.padding(top = 10.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = description,
-            color = colors.muted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(top = 6.dp)
-        )
-    }
-}
-
-@Composable
-fun GlassTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    label: String,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    maxLength: Int = 80
-) {
-    val colors = LocalAkhmColors.current
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            color = colors.muted,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.4.sp,
-            modifier = Modifier.padding(bottom = 6.dp)
-        )
-        OutlinedTextField(
-            value = value,
-            onValueChange = { onValueChange(it.take(maxLength)) },
-            placeholder = { Text(placeholder, color = colors.muted.copy(alpha = 0.7f)) },
-            singleLine = true,
-            shape = RoundedCornerShape(13.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.inputBg,
-                unfocusedContainerColor = colors.inputBg,
-                focusedBorderColor = colors.line2,
-                unfocusedBorderColor = colors.line,
-                focusedTextColor = colors.ink,
-                unfocusedTextColor = colors.ink,
-                cursorColor = colors.cyan
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-fun KeyValueRow(
-    keyText: String,
-    valueText: String,
-    showDivider: Boolean
-) {
-    val colors = LocalAkhmColors.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = keyText,
-                color = colors.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.weight(1f).padding(end = 12.dp)
-            )
-            Text(
-                text = valueText,
-                color = colors.ink,
-                style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp,
-                    fontFeatureSettings = "tnum"
-                )
-            )
-        }
-        if (showDivider) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(colors.line)
-                    .size(height = 1.dp, width = Dp.Unspecified)
-            )
-        }
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            color = palette.ink,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1
+        )
     }
 }

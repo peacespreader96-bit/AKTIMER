@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.akhm.study.data.StudyRepository
 import com.akhm.study.data.VaultState
+import com.akhm.study.domain.BackupPreview
 import com.akhm.study.timer.StudyTimerService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +47,12 @@ class AkhmViewModel(
     private val _showAboutDialog = MutableStateFlow(false)
     val showAboutDialog: StateFlow<Boolean> = _showAboutDialog.asStateFlow()
 
+    private val _pendingBackupPreview = MutableStateFlow<BackupPreview?>(null)
+    val pendingBackupPreview: StateFlow<BackupPreview?> = _pendingBackupPreview.asStateFlow()
+
+    private val _hourglassFlipTrigger = MutableStateFlow(0)
+    val hourglassFlipTrigger: StateFlow<Int> = _hourglassFlipTrigger.asStateFlow()
+
     private val _photoBitmaps = MutableStateFlow<List<Bitmap>>(emptyList())
     val photoBitmaps: StateFlow<List<Bitmap>> = _photoBitmaps.asStateFlow()
 
@@ -60,8 +67,8 @@ class AkhmViewModel(
                 if (state.initialized && !initialRouteResolved) {
                     initialRouteResolved = true
                     _route.value = if (state.archive.profile != null) AkhmRoute.TIMER else AkhmRoute.SETUP
-                    if (state.recoveredAtBoot) {
-                        emitToast("An unfinished session was recovered. Elapsed time continues from your saved start.")
+                    if (state.recoveredAtBoot && state.staleSessionCandidate == null) {
+                        emitToast("Active session restored from your local vault.")
                     }
                     if (state.storageError != null) {
                         emitToast("Storage notice: ${state.storageError}", isError = true)
@@ -93,6 +100,55 @@ class AkhmViewModel(
         _showAboutDialog.value = false
     }
 
+    fun recordHeartbeat() {
+        viewModelScope.launch { repository.recordHeartbeat() }
+    }
+
+    fun resolveStalePauseAtLastSeen() {
+        viewModelScope.launch {
+            repository.resolveStalePauseAtLastSeen()
+                .onSuccess { msg ->
+                    StudyTimerService.sync(appContext, hasActiveSession = true)
+                    emitToast(msg)
+                }
+                .onFailure { emitToast(it.message ?: "Could not update session.", isError = true) }
+        }
+    }
+
+    fun resolveStaleFinishAtLastSeen() {
+        viewModelScope.launch {
+            repository.resolveStaleFinishAtLastSeen()
+                .onSuccess { msg ->
+                    StudyTimerService.sync(appContext, hasActiveSession = false)
+                    _hourglassFlipTrigger.value += 1
+                    emitToast(msg)
+                }
+                .onFailure { emitToast(it.message ?: "Could not save session.", isError = true) }
+        }
+    }
+
+    fun resolveStaleKeepRunning() {
+        viewModelScope.launch {
+            repository.resolveStaleKeepRunning()
+                .onSuccess { msg ->
+                    StudyTimerService.sync(appContext, hasActiveSession = true)
+                    emitToast(msg)
+                }
+                .onFailure { emitToast(it.message ?: "Could not resume session.", isError = true) }
+        }
+    }
+
+    fun resolveStaleDiscard() {
+        viewModelScope.launch {
+            repository.resolveStaleDiscard()
+                .onSuccess { msg ->
+                    StudyTimerService.sync(appContext, hasActiveSession = false)
+                    emitToast(msg)
+                }
+                .onFailure { emitToast(it.message ?: "Could not discard session.", isError = true) }
+        }
+    }
+
     fun saveProfile(name: String, timerName: String) {
         viewModelScope.launch {
             repository.saveProfile(name, timerName)
@@ -105,10 +161,14 @@ class AkhmViewModel(
     }
 
     fun toggleSession(subjectInput: String) {
+        val wasIdle = repository.state.value.archive.active == null
         viewModelScope.launch {
             repository.toggleSession(subjectInput)
                 .onSuccess { msg ->
                     val hasActive = repository.state.value.archive.active != null
+                    if (wasIdle && hasActive) {
+                        _hourglassFlipTrigger.value += 1
+                    }
                     StudyTimerService.sync(appContext, hasActive)
                     emitToast(msg)
                 }
@@ -120,6 +180,7 @@ class AkhmViewModel(
         viewModelScope.launch {
             repository.finishSession(subjectInput)
                 .onSuccess { msg ->
+                    _hourglassFlipTrigger.value += 1
                     StudyTimerService.sync(appContext, hasActiveSession = false)
                     emitToast(msg)
                 }
@@ -189,14 +250,32 @@ class AkhmViewModel(
     fun exportBackup(contentResolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
             repository.exportBackupToUri(contentResolver, uri)
-                .onSuccess { emitToast("Complete backup exported. Keep a copy somewhere safe.") }
+                .onSuccess { emitToast("Verified backup exported. Keep a copy somewhere safe.") }
                 .onFailure { emitToast("Backup failed: ${it.message}", isError = true) }
         }
     }
 
-    fun restoreBackup(contentResolver: ContentResolver, uri: Uri) {
+    fun inspectBackup(contentResolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
-            repository.restoreBackupFromUri(contentResolver, uri)
+            repository.inspectBackupFromUri(contentResolver, uri)
+                .onSuccess { preview -> _pendingBackupPreview.value = preview }
+                .onFailure { emitToast("Backup not readable: ${it.message}", isError = true) }
+        }
+    }
+
+    fun dismissBackupPreview() {
+        _pendingBackupPreview.value = null
+    }
+
+    fun confirmApplyBackup(
+        recoverDeleted: Boolean,
+        restoreProfile: Boolean,
+        restorePhotos: Boolean
+    ) {
+        val preview = _pendingBackupPreview.value ?: return
+        _pendingBackupPreview.value = null
+        viewModelScope.launch {
+            repository.applyBackupPreview(preview, recoverDeleted, restoreProfile, restorePhotos)
                 .onSuccess { summary ->
                     if (repository.state.value.archive.profile != null && _route.value == AkhmRoute.SETUP) {
                         _route.value = AkhmRoute.TIMER
@@ -213,7 +292,7 @@ class AkhmViewModel(
     fun exportPdf(contentResolver: ContentResolver, uri: Uri) {
         viewModelScope.launch {
             repository.exportPdfToUri(contentResolver, uri)
-                .onSuccess { emitToast("PDF study report saved cleanly.") }
+                .onSuccess { digest -> emitToast("Verified PDF saved (ID: ${digest.take(8).uppercase()}).") }
                 .onFailure { emitToast("PDF export failed: ${it.message}", isError = true) }
         }
     }

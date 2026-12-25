@@ -12,11 +12,15 @@ import com.akhm.study.domain.StudyArchive
 import com.akhm.study.domain.StudyBlock
 import com.akhm.study.domain.StudyProfile
 import com.akhm.study.domain.StudyTime
+import java.io.File
 
 /**
- * Normalized offline SQLite vault with WAL mode, foreign keys, and atomic transactions.
+ * Normalized offline SQLite vault with WAL mode, foreign keys, heartbeat tracking,
+ * and atomic transactions.
  */
 class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+
+    private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -65,11 +69,12 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         db.execSQL(
             """
             CREATE TABLE active_session (
-                slot        INTEGER PRIMARY KEY CHECK (slot = 1),
-                id          TEXT    NOT NULL CHECK (length(id) BETWEEN 1 AND 140),
-                subject     TEXT    NOT NULL DEFAULT '' CHECK (length(subject) <= 80),
-                created_at  INTEGER NOT NULL,
-                updated_at  INTEGER NOT NULL
+                slot         INTEGER PRIMARY KEY CHECK (slot = 1),
+                id           TEXT    NOT NULL CHECK (length(id) BETWEEN 1 AND 140),
+                subject      TEXT    NOT NULL DEFAULT '' CHECK (length(subject) <= 80),
+                created_at   INTEGER NOT NULL,
+                updated_at   INTEGER NOT NULL,
+                last_seen_ms INTEGER NOT NULL
             )
             """.trimIndent()
         )
@@ -111,7 +116,10 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Schema v1 initial release
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE active_session ADD COLUMN last_seen_ms INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE active_session SET last_seen_ms = updated_at WHERE last_seen_ms = 0")
+        }
     }
 
     fun readArchive(photoFilenamesOut: MutableList<String>? = null): StudyArchive {
@@ -162,7 +170,7 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
 
         var active: ActiveSession? = null
         db.rawQuery(
-            "SELECT id, subject, created_at, updated_at FROM active_session WHERE slot = 1",
+            "SELECT id, subject, created_at, updated_at, last_seen_ms FROM active_session WHERE slot = 1",
             null
         ).use { c ->
             if (c.moveToFirst()) {
@@ -181,12 +189,15 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                     }
                 }
                 if (activeIntervals.isNotEmpty()) {
+                    val updatedAt = c.getLong(3)
+                    val lastSeen = c.getLong(4).let { if (it > 0L) it else updatedAt }
                     active = ActiveSession(
                         id = c.getString(0),
                         intervals = activeIntervals,
                         subject = c.getString(1),
                         createdAt = c.getLong(2),
-                        updatedAt = c.getLong(3)
+                        updatedAt = updatedAt,
+                        lastSeenMs = lastSeen
                     )
                 }
             }
@@ -262,6 +273,7 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                     put("subject", a.subject)
                     put("created_at", a.createdAt)
                     put("updated_at", a.updatedAt)
+                    put("last_seen_ms", a.lastSeenMs)
                 }
                 db.insertOrThrow("active_session", null, acv)
                 a.intervals.forEachIndexed { idx, iv ->
@@ -281,6 +293,14 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         } finally {
             db.endTransaction()
         }
+    }
+
+    fun updateActiveHeartbeat(nowMs: Long) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("last_seen_ms", nowMs)
+        }
+        db.update("active_session", cv, "slot = 1", null)
     }
 
     fun replacePhotoRecords(records: List<PhotoRecord>) {
@@ -365,6 +385,15 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         }
     }.getOrDefault(false)
 
+    fun databaseDiskBytes(): Long = runCatching {
+        val mainFile = appContext.getDatabasePath(DB_NAME)
+        val walFile = File("${mainFile.path}-wal")
+        val shmFile = File("${mainFile.path}-shm")
+        (if (mainFile.exists()) mainFile.length() else 0L) +
+            (if (walFile.exists()) walFile.length() else 0L) +
+            (if (shmFile.exists()) shmFile.length() else 0L)
+    }.getOrDefault(0L)
+
     private fun readPref(key: String): String? =
         readableDatabase.rawQuery("SELECT value FROM app_prefs WHERE key = ?", arrayOf(key)).use { c ->
             if (c.moveToFirst()) c.getString(0) else null
@@ -380,7 +409,7 @@ class StudyDatabase(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
 
     companion object {
         private const val DB_NAME = "akhm_study_vault.db"
-        private const val DB_VERSION = 1
+        private const val DB_VERSION = 2
         private const val PREF_THEME = "theme"
         private const val PREF_ACTIVE_UPDATED_AT = "active_updated_at"
         private const val PREF_ARCHIVE_UPDATED_AT = "archive_updated_at"

@@ -1,301 +1,337 @@
 package com.akhm.study.ui.screens
 
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
+import androidx.compose.material.icons.outlined.CenterFocusStrong
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akhm.study.domain.StudyArchive
-import com.akhm.study.domain.StudyStats
+import com.akhm.study.domain.StudyStatsEngine
 import com.akhm.study.domain.StudyTime
+import com.akhm.study.ui.components.AnimatedStudyClock
+import com.akhm.study.ui.components.HourglassCanvas
 import com.akhm.study.ui.theme.GlassPanel
-import com.akhm.study.ui.theme.GlassTextField
-import com.akhm.study.ui.theme.LocalAkhmColors
-import com.akhm.study.ui.theme.MetricGlassCard
-import com.akhm.study.ui.theme.NeonPill
-import com.akhm.study.ui.theme.PillTone
-import com.akhm.study.ui.theme.PrimaryGradientButton
-import com.akhm.study.ui.theme.SoftActionButton
-import kotlinx.coroutines.delay
+import com.akhm.study.ui.theme.HudSectionLabel
+import com.akhm.study.ui.theme.LocalNeonPalette
+import com.akhm.study.ui.theme.NeonPrimaryButton
+import com.akhm.study.ui.theme.NeonSecondaryButton
+import com.akhm.study.ui.theme.StatusPill
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TimerScreen(
     archive: StudyArchive,
-    stats: StudyStats,
-    nowMs: Long,
-    recoveredAtBoot: Boolean,
     photoBitmaps: List<Bitmap>,
-    onToggleSession: (subject: String) -> Unit,
-    onFinishSession: (subject: String) -> Unit,
-    onSubjectChanged: (subject: String) -> Unit,
-    onPickPhotos: () -> Unit,
-    modifier: Modifier = Modifier
+    nowMs: Long,
+    flipTrigger: Int,
+    onToggleSession: (String) -> Unit,
+    onFinishSession: (String) -> Unit,
+    onUpdateSubject: (String) -> Unit,
+    onEnterFocus: () -> Unit,
+    onAddPhotos: () -> Unit,
+    onRemovePhotos: () -> Unit
 ) {
-    val colors = LocalAkhmColors.current
+    val palette = LocalNeonPalette.current
     val active = archive.active
     val isRunning = active?.isRunning == true
+    val isPaused = active != null && !active.isRunning
     val elapsedMs = active?.elapsedAt(nowMs) ?: 0L
+    val todayMs = StudyStatsEngine.todayTotalMs(archive, nowMs)
 
-    var subjectText by remember(active?.id) { mutableStateOf(active?.subject.orEmpty()) }
-
-    LaunchedEffect(subjectText, active?.id) {
-        if (active != null && subjectText != active.subject) {
-            delay(300L)
-            onSubjectChanged(subjectText)
-        }
+    var subject by rememberSaveable { mutableStateOf(active?.subject.orEmpty()) }
+    LaunchedEffect(active?.id) {
+        subject = active?.subject.orEmpty()
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        GlassPanel(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 24.dp)
-        ) {
-            Column(
+    val statusText = when {
+        isRunning -> "ACTIVE SINCE ${StudyTime.formatIndiaTime(active!!.createdAt, includeSeconds = false).uppercase()}"
+        isPaused -> "PAUSED — TIME SAVED"
+        else -> "SYSTEM STANDBY — READY"
+    }
+    val statusDot = when {
+        isRunning -> palette.ok
+        isPaused -> palette.warn
+        else -> palette.accent
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Optional Motivation Photos strip (max 2, offline encrypted-isolated app storage)
+        if (photoBitmaps.isNotEmpty()) {
+            GlassPanel(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                cornerRadius = 20.dp
             ) {
-                NeonPill(
-                    text = when {
-                        isRunning -> "NEURAL FOCUS ENGINE · LIVE"
-                        active != null -> "SESSION PAUSED · READY TO RESUME"
-                        else -> "FOCUS ENGINE READY"
-                    },
-                    tone = if (isRunning) PillTone.LIVE else PillTone.INFO,
-                    showPulseDot = true
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = archive.profile?.timerName ?: "Study timer",
-                    color = colors.ink,
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "STUDY ARCHIVE FOR ${(archive.profile?.name ?: "").uppercase()}",
-                    color = colors.muted,
-                    fontSize = 12.sp,
-                    letterSpacing = 0.8.sp,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    NeonPill(
-                        text = when {
-                            isRunning -> "● SESSION ACTIVE"
-                            active != null -> "Ⅱ SESSION PAUSED"
-                            else -> "● STANDBY"
-                        },
-                        tone = when {
-                            isRunning -> PillTone.LIVE
-                            active != null -> PillTone.WARN
-                            else -> PillTone.NEUTRAL
-                        }
-                    )
-                    NeonPill(
-                        text = "${StudyTime.formatIndiaTime(nowMs).uppercase()} IST",
-                        tone = PillTone.NEUTRAL
-                    )
-                    if (recoveredAtBoot && active != null) {
-                        NeonPill(text = "SESSION RECOVERED", tone = PillTone.WARN)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(18.dp))
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+                        .padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Canvas(modifier = Modifier.matchParentSize()) {
-                        drawOval(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    colors.cyan.copy(alpha = 0.14f),
-                                    colors.violet.copy(alpha = 0.06f),
-                                    Color.Transparent
-                                )
-                            )
+                    photoBitmaps.forEach { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Motivation photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(86.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .border(1.dp, palette.glassEdge, RoundedCornerShape(14.dp))
                         )
                     }
-                    Text(
-                        text = StudyTime.formatClock(elapsedMs),
-                        color = colors.ink,
-                        style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 52.sp,
-                            letterSpacing = (-2).sp,
-                            fontFeatureSettings = "tnum"
-                        ),
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        if (photoBitmaps.size < StudyTime.MAX_PHOTOS) {
+                            IconButton(
+                                onClick = onAddPhotos,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.glassStrong)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AddPhotoAlternate,
+                                    contentDescription = "Add motivation photo",
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onRemovePhotos,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(palette.bad.copy(alpha = 0.14f))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = "Remove photos",
+                                tint = palette.bad,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = "HH : MM : SS  /  ELAPSED FOCUS TIME",
-                    color = colors.muted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.8.sp
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        // Main CHRONO//GLASS Timer Deck
+        GlassPanel(
+            modifier = Modifier.fillMaxWidth(),
+            strong = true,
+            highlightBorder = isRunning,
+            cornerRadius = 28.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    StatusPill(text = statusText, dotColor = statusDot)
+                    IconButton(
+                        onClick = onEnterFocus,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(palette.glass)
+                            .border(1.dp, palette.glassEdge, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.CenterFocusStrong,
+                            contentDescription = "Enter Zen Focus Mode",
+                            tint = palette.accent,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                HourglassCanvas(
+                    elapsedMs = elapsedMs,
+                    isRunning = isRunning,
+                    isPaused = isPaused,
+                    flipTrigger = flipTrigger,
+                    size = if (photoBitmaps.isNotEmpty()) 144.dp else 188.dp
                 )
 
-                Spacer(modifier = Modifier.height(18.dp))
-                GlassTextField(
-                    value = subjectText,
-                    onValueChange = { subjectText = it },
-                    label = "CURRENT SUBJECT",
-                    placeholder = "Optional · e.g. Mathematics",
-                    maxLength = StudyTime.MAX_SUBJECT_TEXT,
+                Spacer(Modifier.height(14.dp))
+
+                AnimatedStudyClock(
+                    elapsedMs = elapsedMs,
+                    isRunning = isRunning,
+                    large = true
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                // Today's live total pill
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(palette.sand.copy(alpha = 0.14f))
+                        .border(1.dp, palette.sand.copy(alpha = 0.35f), CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = "TODAY: ${StudyTime.formatDuration(todayMs)}",
+                        color = palette.sandTop,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { next ->
+                        if (next.length <= StudyTime.MAX_SUBJECT_TEXT) {
+                            subject = next
+                            if (active != null) onUpdateSubject(next)
+                        }
+                    },
+                    label = { Text("Subject / Focus Topic (optional)") },
+                    placeholder = { Text("e.g., Physics — Thermodynamics") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.line,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.mute,
+                        focusedTextColor = palette.ink,
+                        unfocusedTextColor = palette.ink,
+                        cursorColor = palette.accent
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                Spacer(Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    PrimaryGradientButton(
-                        text = when {
-                            active == null -> "Start studying"
-                            isRunning -> "Pause session"
-                            else -> "Resume session"
-                        },
-                        onClick = { onToggleSession(subjectText) }
+                    val primaryLabel = when {
+                        isRunning -> "PAUSE"
+                        isPaused -> "RESUME"
+                        else -> "START"
+                    }
+                    NeonPrimaryButton(
+                        text = primaryLabel,
+                        onClick = { onToggleSession(subject) },
+                        accentOverride = if (isRunning) palette.warn else null,
+                        modifier = Modifier.weight(1.25f)
                     )
-                    if (active != null) {
-                        SoftActionButton(
-                            text = "Finish & save",
-                            onClick = { onFinishSession(subjectText) }
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Your timer stays accurate in the background and across restarts.",
-                    color = colors.muted,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 14.dp)
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically
-                ) {
-                    photoBitmaps.forEachIndexed { idx, bitmap ->
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Saved personal photo ${idx + 1}",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(RoundedCornerShape(17.dp))
-                                .border(1.dp, colors.line2, RoundedCornerShape(17.dp))
-                        )
-                    }
-                    if (photoBitmaps.size < StudyTime.MAX_PHOTOS) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(13.dp))
-                                .border(1.dp, colors.line2, RoundedCornerShape(13.dp))
-                                .clickable(onClick = onPickPhotos)
-                                .padding(horizontal = 13.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = "＋ Add a photo",
-                                color = colors.cyan,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
+                    NeonSecondaryButton(
+                        text = "FINISH & SAVE",
+                        onClick = { onFinishSession(subject) },
+                        enabled = active != null,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
-        Row(
+        Spacer(Modifier.height(12.dp))
+
+        // Quick Motivation Photo & Zen Focus Strip
+        GlassPanel(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
+            cornerRadius = 20.dp
         ) {
-            Column {
-                Text(
-                    text = "YOUR MOMENTUM",
-                    color = colors.muted,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.4.sp
-                )
-                Text(
-                    text = "Study at a glance",
-                    color = colors.ink,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    HudSectionLabel(text = "Study Desk")
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = if (photoBitmaps.isEmpty()) {
+                            "Pin up to 2 private motivation photos on-device"
+                        } else {
+                            "${photoBitmaps.size}/${StudyTime.MAX_PHOTOS} private photos pinned locally"
+                        },
+                        color = palette.mute,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                if (photoBitmaps.size < StudyTime.MAX_PHOTOS) {
+                    NeonSecondaryButton(
+                        text = "+ PHOTO",
+                        onClick = onAddPhotos,
+                        modifier = Modifier.height(40.dp)
+                    )
+                }
             }
-            NeonPill(text = stats.todayDate.toString())
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MetricGlassCard(
-                label = "TODAY'S FOCUS",
-                value = StudyTime.formatDuration(stats.todayCombinedMs),
-                description = "Time studied in India time",
-                modifier = Modifier.weight(1f)
-            )
-            MetricGlassCard(
-                label = "ALL-TIME TOTAL",
-                value = StudyTime.formatDuration(stats.totalMs),
-                description = "Across saved study blocks",
-                modifier = Modifier.weight(1f)
-            )
-        }
+        Spacer(Modifier.height(92.dp))
     }
 }

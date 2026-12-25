@@ -48,7 +48,8 @@ data class ActiveSession(
     val intervals: List<ActiveInterval>,
     val subject: String,
     val createdAt: Long,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val lastSeenMs: Long = updatedAt
 ) {
     val isRunning: Boolean
         get() = intervals.isNotEmpty() && intervals.last().endMs == null
@@ -73,9 +74,14 @@ data class StudyArchive(
         blocks.filter { it.deletedAt != null }.sortedByDescending { it.deletedAt ?: 0L }
 }
 
-data class SanitizedArchiveResult(
+data class BackupPreview(
+    val formatLabel: String,
+    val checksumValid: Boolean?,
     val archive: StudyArchive,
-    val invalidCount: Int
+    val totalActiveBlocks: Int,
+    val newBlocksCount: Int,
+    val recoverableDeletedCount: Int,
+    val skippedInvalidCount: Int
 )
 
 enum class AppThemeMode(val wireValue: String) {

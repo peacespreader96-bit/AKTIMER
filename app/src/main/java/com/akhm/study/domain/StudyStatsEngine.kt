@@ -15,7 +15,8 @@ data class StudyStats(
     val studiedDaysCount: Int,
     val liveElapsedMs: Long,
     val todayLiveMs: Long,
-    val todayDate: LocalDate
+    val todayDate: LocalDate,
+    val digestHex: String
 ) {
     val averagePerStudiedDayMs: Long
         get() = if (studiedDaysCount > 0) totalMs / studiedDaysCount else 0L
@@ -97,6 +98,12 @@ object StudyStatsEngine {
             }
         }
 
+        val digestInput = buildString {
+            append(visible.size).append('|').append(total).append('|')
+            months.entries.sortedBy { it.key }.forEach { (k, v) -> append(k).append('=').append(v).append(';') }
+            subjects.entries.sortedBy { it.key }.forEach { (k, v) -> append(k).append('=').append(v).append(';') }
+        }
+
         return StudyStats(
             blocks = visible,
             days = days,
@@ -109,19 +116,19 @@ object StudyStatsEngine {
             studiedDaysCount = studiedDays.size,
             liveElapsedMs = liveElapsed,
             todayLiveMs = todayLive,
-            todayDate = today
+            todayDate = today,
+            digestHex = StudyTime.checksumHex(digestInput)
         )
     }
 
-    /** Strict reconciliation check required before PDF report export. */
     fun assertConsistent(stats: StudyStats) {
         val fromDays = stats.days.values.sum()
         val fromMonths = stats.months.values.sum()
         val fromSubjects = stats.subjects.values.sum()
         val fromBlocks = stats.blocks.sumOf { it.totalDurationMs }
-        check(fromDays == stats.totalMs) { "Daily sum ($fromDays) does not match total (${stats.totalMs})." }
-        check(fromMonths == stats.totalMs) { "Monthly sum ($fromMonths) does not match total (${stats.totalMs})." }
-        check(fromSubjects == stats.totalMs) { "Subject sum ($fromSubjects) does not match total (${stats.totalMs})." }
-        check(fromBlocks == stats.totalMs) { "Block sum ($fromBlocks) does not match total (${stats.totalMs})." }
+        check(fromDays == stats.totalMs) { "Daily sum ($fromDays) != total (${stats.totalMs})." }
+        check(fromMonths == stats.totalMs) { "Monthly sum ($fromMonths) != total (${stats.totalMs})." }
+        check(fromSubjects == stats.totalMs) { "Subject sum ($fromSubjects) != total (${stats.totalMs})." }
+        check(fromBlocks == stats.totalMs) { "Block sum ($fromBlocks) != total (${stats.totalMs})." }
     }
 }

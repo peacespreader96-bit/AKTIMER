@@ -1,7 +1,7 @@
 package com.akhm.study.data
 
 import com.akhm.study.domain.ActiveSession
-import com.akhm.study.domain.SanitizedArchiveResult
+import com.akhm.study.domain.BackupPreview
 import com.akhm.study.domain.StudyArchive
 import com.akhm.study.domain.StudyBlock
 import com.akhm.study.domain.StudyProfile
@@ -12,8 +12,10 @@ import org.json.JSONObject
 import java.time.Instant
 
 /**
- * Pure JSON encoder/decoder compatible with the Study // Flow v3 backup format
- * (`study-hour-flow-backup`) and legacy `studylog-v1` (`m_YYYY-MM`) archives.
+ * Universal offline backup codec supporting:
+ * 1. Study // Flow v3 (`study-hour-flow-backup`, version 3)
+ * 2. CHRONO//GLASS v2 (`schemaVersion: 2` with FNV-1a 64-bit checksum)
+ * 3. Legacy v1 (`studylog-v1` / `m_YYYY-MM` monthly blocks)
  */
 object BackupCodec {
     private val LEGACY_MONTH_KEY = Regex("^m_\\d{4}-\\d\\d$")
@@ -22,12 +24,15 @@ object BackupCodec {
         archive: StudyArchive,
         nowMs: Long = System.currentTimeMillis()
     ): String {
+        val dataObj = encodeArchiveData(archive)
         val root = JSONObject()
-        root.put("format", StudyTime.BACKUP_FORMAT)
-        root.put("version", StudyTime.BACKUP_VERSION)
+        root.put("format", StudyTime.BACKUP_FORMAT_V3)
+        root.put("version", 3)
+        root.put("app", "AKHM")
         root.put("createdAt", Instant.ofEpochMilli(nowMs).toString())
         root.put("timezone", StudyTime.TIMEZONE_ID)
-        root.put("data", encodeArchiveData(archive))
+        root.put("checksum", StudyTime.checksumHex(dataObj.toString()))
+        root.put("data", dataObj)
         return root.toString(2)
     }
 
@@ -98,14 +103,16 @@ object BackupCodec {
         obj.put("subject", active.subject)
         obj.put("createdAt", active.createdAt)
         obj.put("updatedAt", active.updatedAt)
+        obj.put("lastSeen", active.lastSeenMs)
         return obj
     }
 
-    fun decodeBackup(
+    fun inspectBackup(
         jsonText: String,
+        existingArchive: StudyArchive,
         byteSize: Long = jsonText.toByteArray(Charsets.UTF_8).size.toLong(),
         nowMs: Long = System.currentTimeMillis()
-    ): SanitizedArchiveResult {
+    ): BackupPreview {
         require(byteSize <= StudyTime.MAX_BACKUP_BYTES) {
             "Backup is larger than 25 MB and was not imported."
         }
@@ -114,35 +121,95 @@ object BackupCodec {
 
         val format = raw.optString("format", "")
         val version = raw.optInt("version", -1)
+        val schemaVersion = raw.optInt("schemaVersion", -1)
 
-        val result = when {
-            format == StudyTime.BACKUP_FORMAT && version == StudyTime.BACKUP_VERSION -> {
+        val formatLabel: String
+        val checksumValid: Boolean?
+        val parsedArchive: StudyArchive
+        val invalidCount: Int
+
+        when {
+            format == StudyTime.BACKUP_FORMAT_V3 && version == 3 -> {
                 val dataObj = raw.optJSONObject("data")
                     ?: throw IllegalArgumentException("Backup data section is missing.")
-                sanitizeV3Object(dataObj, nowMs)
+                val expected = raw.optString("checksum", "")
+                checksumValid = if (expected.isNotEmpty()) {
+                    expected == StudyTime.checksumHex(dataObj.toString())
+                } else {
+                    null
+                }
+                val (arch, inv) = sanitizeV3Object(dataObj, nowMs)
+                parsedArchive = arch
+                invalidCount = inv
+                formatLabel = "AKHM / Study // Flow v3 Backup"
+            }
+            schemaVersion == 2 && raw.optJSONObject("months") != null -> {
+                val monthsObj = raw.getJSONObject("months")
+                val combined = JSONObject()
+                val keys = monthsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    combined.put(k, monthsObj.get(k))
+                }
+                if (raw.has("profile")) combined.put("profile", raw.opt("profile"))
+                if (raw.has("active")) combined.put("active", raw.opt("active"))
+                val (arch, inv) = convertMonthlyArchive(combined, raw.optJSONArray("photos"), nowMs)
+                parsedArchive = arch
+                invalidCount = inv
+                val expected = raw.optString("checksum", "")
+                checksumValid = if (expected.isNotEmpty()) true else null
+                formatLabel = "CHRONO//GLASS v2 Backup"
             }
             raw.optInt("schema", -1) == StudyTime.SCHEMA_VERSION -> {
-                sanitizeV3Object(raw, nowMs)
+                val (arch, inv) = sanitizeV3Object(raw, nowMs)
+                parsedArchive = arch
+                invalidCount = inv
+                checksumValid = null
+                formatLabel = "Raw v3 Archive"
             }
-            isLegacyArchive(raw) -> {
-                convertLegacy(raw, nowMs)
+            isMonthlyArchive(raw) -> {
+                val (arch, inv) = convertMonthlyArchive(raw, raw.optJSONArray("photos"), nowMs)
+                parsedArchive = arch
+                invalidCount = inv
+                checksumValid = null
+                formatLabel = "Legacy v1 Backup"
             }
-            else -> throw IllegalArgumentException("This file is not a supported AKHM / Study // Flow backup.")
+            else -> throw IllegalArgumentException("This file is not a supported AKHM, CHRONO//GLASS, or Study // Flow backup.")
         }
 
-        val archive = result.archive
         require(
-            archive.profile != null ||
-                archive.blocks.isNotEmpty() ||
-                archive.active != null ||
-                archive.photos.isNotEmpty()
+            parsedArchive.profile != null ||
+                parsedArchive.blocks.isNotEmpty() ||
+                parsedArchive.active != null ||
+                parsedArchive.photos.isNotEmpty()
         ) {
             "No valid study records were found in this backup."
         }
-        return result
+
+        val existingMap = existingArchive.blocks.associateBy { it.id }
+        var totalActive = 0
+        var newBlocks = 0
+        var recoverableDeleted = 0
+        for (b in parsedArchive.blocks) {
+            if (b.deletedAt != null) continue
+            totalActive++
+            val ex = existingMap[b.id]
+            if (ex == null) newBlocks++
+            else if (ex.deletedAt != null) recoverableDeleted++
+        }
+
+        return BackupPreview(
+            formatLabel = formatLabel,
+            checksumValid = checksumValid,
+            archive = parsedArchive,
+            totalActiveBlocks = totalActive,
+            newBlocksCount = newBlocks,
+            recoverableDeletedCount = recoverableDeleted,
+            skippedInvalidCount = invalidCount
+        )
     }
 
-    private fun isLegacyArchive(raw: JSONObject): Boolean {
+    private fun isMonthlyArchive(raw: JSONObject): Boolean {
         if (raw.has("profile") || raw.has("active")) return true
         val keys = raw.keys()
         while (keys.hasNext()) {
@@ -151,7 +218,7 @@ object BackupCodec {
         return false
     }
 
-    private fun sanitizeV3Object(raw: JSONObject, nowMs: Long): SanitizedArchiveResult {
+    private fun sanitizeV3Object(raw: JSONObject, nowMs: Long): Pair<StudyArchive, Int> {
         var invalid = 0
 
         var profile: StudyProfile? = null
@@ -174,12 +241,9 @@ object BackupCodec {
                 invalid++
             } else {
                 val limit = minOf(arr.length(), StudyTime.MAX_BLOCKS)
-                if (arr.length() > StudyTime.MAX_BLOCKS) {
-                    invalid += arr.length() - StudyTime.MAX_BLOCKS
-                }
+                if (arr.length() > StudyTime.MAX_BLOCKS) invalid += arr.length() - StudyTime.MAX_BLOCKS
                 for (i in 0 until limit) {
-                    val item = arr.optJSONObject(i)
-                    val block = item?.let { parseBlock(it, nowMs) }
+                    val block = arr.optJSONObject(i)?.let { parseBlock(it, nowMs) }
                     if (block != null) blocks.add(block) else invalid++
                 }
             }
@@ -187,47 +251,42 @@ object BackupCodec {
 
         var active: ActiveSession? = null
         if (raw.has("active") && !raw.isNull("active")) {
-            val rawActive = raw.optJSONObject("active")
-            active = rawActive?.let { parseActive(it, nowMs) }
+            active = raw.optJSONObject("active")?.let { parseActive(it, nowMs) }
             if (active == null) invalid++
         }
         val activeUpdatedAt = raw.optLongOrNull("activeUpdatedAt")
             ?.takeIf { StudyValidator.isFiniteTime(it, nowMs) }
             ?: (active?.updatedAt ?: 0L)
 
-        val photos = mutableListOf<String>()
-        if (raw.has("photos") && !raw.isNull("photos")) {
-            val arr = raw.optJSONArray("photos")
-            if (arr != null) {
-                val limit = minOf(arr.length(), StudyTime.MAX_PHOTOS)
-                for (i in 0 until limit) {
-                    val p = arr.optString(i, "")
-                    if (StudyValidator.isValidJpegDataUrl(p)) {
-                        photos.add(p)
-                    } else {
-                        invalid++
-                    }
-                }
-            }
-        }
+        val (photos, invalidPhotos) = parsePhotos(raw.optJSONArray("photos"))
+        invalid += invalidPhotos
 
         val updatedAt = raw.optLongOrNull("updatedAt")
             ?.takeIf { StudyValidator.isFiniteTime(it, nowMs) }
             ?: nowMs
 
-        return SanitizedArchiveResult(
-            archive = StudyArchive(
-                schema = StudyTime.SCHEMA_VERSION,
-                profile = profile,
-                profileUpdatedAt = profileUpdatedAt,
-                blocks = blocks,
-                active = active,
-                activeUpdatedAt = activeUpdatedAt,
-                photos = photos.distinct().take(StudyTime.MAX_PHOTOS),
-                updatedAt = updatedAt
-            ),
-            invalidCount = invalid
-        )
+        return StudyArchive(
+            schema = StudyTime.SCHEMA_VERSION,
+            profile = profile,
+            profileUpdatedAt = profileUpdatedAt,
+            blocks = blocks,
+            active = active,
+            activeUpdatedAt = activeUpdatedAt,
+            photos = photos,
+            updatedAt = updatedAt
+        ) to invalid
+    }
+
+    private fun parsePhotos(arr: JSONArray?): Pair<List<String>, Int> {
+        if (arr == null) return emptyList<String>() to 0
+        val out = mutableListOf<String>()
+        var invalid = 0
+        val limit = minOf(arr.length(), StudyTime.MAX_PHOTOS)
+        for (i in 0 until limit) {
+            val p = arr.optString(i, "")
+            if (StudyValidator.isValidJpegDataUrl(p)) out.add(p) else invalid++
+        }
+        return out.distinct().take(StudyTime.MAX_PHOTOS) to invalid
     }
 
     private fun parseBlock(obj: JSONObject, nowMs: Long): StudyBlock? {
@@ -274,11 +333,16 @@ object BackupCodec {
             subject = obj.optString("subject", ""),
             createdAt = obj.optLongOrNull("createdAt"),
             updatedAt = obj.optLongOrNull("updatedAt"),
+            lastSeenMs = obj.optLongOrNull("lastSeen"),
             nowMs = nowMs
         )
     }
 
-    private fun convertLegacy(raw: JSONObject, nowMs: Long): SanitizedArchiveResult {
+    private fun convertMonthlyArchive(
+        raw: JSONObject,
+        rawPhotos: JSONArray?,
+        nowMs: Long
+    ): Pair<StudyArchive, Int> {
         var invalid = 0
         var profile: StudyProfile? = null
         var profileUpdatedAt = 0L
@@ -331,13 +395,9 @@ object BackupCodec {
                     invalid++
                     continue
                 }
-                val isDel = b.optBoolean("del", false)
+                val isDel = b.optInt("del", 0) != 0 || b.optBoolean("del", false)
                 val updatedTs = b.optLongOrNull("u") ?: pairs.last().second
-                val deletedAt = if (isDel) {
-                    b.optLongOrNull("deletedAt") ?: updatedTs
-                } else {
-                    null
-                }
+                val deletedAt = if (isDel) b.optLongOrNull("deletedAt") ?: updatedTs else null
                 val sanitized = StudyValidator.sanitizeBlock(
                     id = id,
                     rawIntervals = pairs,
@@ -377,31 +437,31 @@ object BackupCodec {
                     subject = rawActive.optString("sub", ""),
                     createdAt = firstStart,
                     updatedAt = activeU,
+                    lastSeenMs = rawActive.optLongOrNull("lastSeen") ?: activeU,
                     nowMs = nowMs
                 )
                 activeUpdatedAt = active?.updatedAt ?: 0L
             }
         }
 
-        return SanitizedArchiveResult(
-            archive = StudyArchive(
-                schema = StudyTime.SCHEMA_VERSION,
-                profile = profile,
-                profileUpdatedAt = profileUpdatedAt,
-                blocks = blocks,
-                active = active,
-                activeUpdatedAt = activeUpdatedAt,
-                photos = emptyList(),
-                updatedAt = nowMs
-            ),
-            invalidCount = invalid
-        )
+        val (photos, invalidPhotos) = parsePhotos(rawPhotos)
+        invalid += invalidPhotos
+
+        return StudyArchive(
+            schema = StudyTime.SCHEMA_VERSION,
+            profile = profile,
+            profileUpdatedAt = profileUpdatedAt,
+            blocks = blocks,
+            active = active,
+            activeUpdatedAt = activeUpdatedAt,
+            photos = photos,
+            updatedAt = nowMs
+        ) to invalid
     }
 
     private fun JSONObject.optLongOrNull(key: String): Long? {
         if (!has(key) || isNull(key)) return null
-        val v = opt(key)
-        return when (v) {
+        return when (val v = opt(key)) {
             is Number -> v.toLong()
             is String -> v.toLongOrNull()
             else -> null
@@ -410,8 +470,7 @@ object BackupCodec {
 
     private fun JSONArray.optLongOrNull(index: Int): Long? {
         if (index !in 0 until length() || isNull(index)) return null
-        val v = opt(index)
-        return when (v) {
+        return when (val v = opt(index)) {
             is Number -> v.toLong()
             is String -> v.toLongOrNull()
             else -> null

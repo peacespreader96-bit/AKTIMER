@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import com.akhm.study.domain.ActiveInterval
 import com.akhm.study.domain.ActiveSession
 import com.akhm.study.domain.AppThemeMode
+import com.akhm.study.domain.BackupPreview
 import com.akhm.study.domain.ClosedInterval
 import com.akhm.study.domain.StudyArchive
 import com.akhm.study.domain.StudyProfile
@@ -27,6 +28,8 @@ data class VaultState(
     val themeMode: AppThemeMode = AppThemeMode.DARK,
     val walActive: Boolean = true,
     val recoveredAtBoot: Boolean = false,
+    val staleSessionCandidate: ActiveSession? = null,
+    val vaultSizeBytes: Long = 0L,
     val initialized: Boolean = false,
     val storageError: String? = null
 )
@@ -38,7 +41,7 @@ data class RestoreSummary(
 
 /**
  * Serializes all SQLite and photo-vault mutations on a single IO lane so concurrent
- * timer actions, restores, and erases never race.
+ * timer actions, heartbeats, restores, and erases never race.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class StudyRepository(
@@ -54,18 +57,26 @@ class StudyRepository(
 
     suspend fun initialize() = withContext(ioLane) {
         try {
+            val now = System.currentTimeMillis()
             val photoRecords = database.readPhotoRecords()
             photoVault.sweepOrphans(photoRecords.map { it.filename }.toSet())
             val archive = database.readArchive()
             val theme = database.readTheme()
             val wal = database.isWalActive()
-            val recovered = archive.active?.isRunning == true
+            val active = archive.active
+            val isStale = active != null &&
+                active.isRunning &&
+                (now - active.lastSeenMs) >= StudyTime.STALE_SESSION_GAP_MS
+            val recovered = active?.isRunning == true && !isStale
+
             _state.value = VaultState(
                 archive = archive,
                 photoRecords = photoRecords,
                 themeMode = theme,
                 walActive = wal,
                 recoveredAtBoot = recovered,
+                staleSessionCandidate = if (isStale) active else null,
+                vaultSizeBytes = computeVaultBytes(photoRecords),
                 initialized = true,
                 storageError = null
             )
@@ -75,6 +86,89 @@ class StudyRepository(
                 storageError = e.message ?: "Could not open local SQLite vault."
             )
         }
+    }
+
+    suspend fun recordHeartbeat() = withContext(ioLane) {
+        val current = _state.value
+        val active = current.archive.active ?: return@withContext
+        if (!active.isRunning || current.staleSessionCandidate != null) return@withContext
+        val now = System.currentTimeMillis()
+        runCatching {
+            database.updateActiveHeartbeat(now)
+            val updatedActive = active.copy(lastSeenMs = now)
+            _state.value = current.copy(
+                archive = current.archive.copy(active = updatedActive)
+            )
+        }
+    }
+
+    suspend fun resolveStalePauseAtLastSeen(): Result<String> = withContext(ioLane) {
+        var msg = "Session paused at last active time."
+        val res = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
+            val active = current.active ?: return@mutateArchive current
+            val lastSeen = active.lastSeenMs.coerceIn(active.createdAt + 1L, now)
+            val updatedIntervals = active.intervals.toMutableList()
+            val last = updatedIntervals.lastOrNull()
+            if (last != null && last.endMs == null) {
+                updatedIntervals[updatedIntervals.lastIndex] =
+                    ActiveInterval(last.startMs, maxOf(last.startMs + 1L, lastSeen))
+            }
+            val paused = active.copy(
+                intervals = updatedIntervals,
+                updatedAt = now,
+                lastSeenMs = lastSeen
+            )
+            msg = "Paused at ${StudyTime.formatIndiaTime(lastSeen, includeSeconds = false)}."
+            current.copy(active = paused, activeUpdatedAt = now, updatedAt = now)
+        }
+        res.map { msg }
+    }
+
+    suspend fun resolveStaleFinishAtLastSeen(): Result<String> = withContext(ioLane) {
+        var msg = "Session saved."
+        val res = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
+            val active = current.active ?: return@mutateArchive current
+            val lastSeen = active.lastSeenMs.coerceIn(active.createdAt + 1L, now)
+            val closed = active.intervals.mapNotNull { iv ->
+                val end = if (iv.endMs == null) maxOf(iv.startMs + 1L, lastSeen) else iv.endMs
+                if (end > iv.startMs) ClosedInterval(iv.startMs, end) else null
+            }
+            val totalMs = closed.sumOf { it.durationMs }
+            val nextBlocks = if (totalMs >= StudyTime.MIN_SESSION_MS && closed.isNotEmpty()) {
+                val block = StudyValidator.sanitizeBlock(
+                    id = active.id,
+                    rawIntervals = closed.map { it.startMs to it.endMs },
+                    subject = active.subject,
+                    createdAt = active.createdAt,
+                    updatedAt = now,
+                    deletedAt = null,
+                    nowMs = now
+                )
+                msg = "Saved ${StudyTime.formatDuration(totalMs)} up to last active time."
+                if (block != null) StudyValidator.mergeBlocks(current.blocks, listOf(block)) else current.blocks
+            } else {
+                msg = "Session was under one second and was not added to history."
+                current.blocks
+            }
+            current.copy(blocks = nextBlocks, active = null, activeUpdatedAt = now, updatedAt = now)
+        }
+        res.map { msg }
+    }
+
+    suspend fun resolveStaleKeepRunning(): Result<String> = withContext(ioLane) {
+        val res = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
+            val active = current.active ?: return@mutateArchive current
+            val updated = active.copy(updatedAt = now, lastSeenMs = now)
+            current.copy(active = updated, activeUpdatedAt = now, updatedAt = now)
+        }
+        res.map { "Session kept running, including closed time." }
+    }
+
+    suspend fun resolveStaleDiscard(): Result<String> = withContext(ioLane) {
+        val res = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
+            current.copy(active = null, activeUpdatedAt = now, updatedAt = now)
+        }
+        res.map { "Unfinished session discarded." }
     }
 
     suspend fun saveProfile(name: String, timerName: String): Result<Unit> = withContext(ioLane) {
@@ -95,7 +189,7 @@ class StudyRepository(
     suspend fun toggleSession(subjectInput: String): Result<String> = withContext(ioLane) {
         val cleanSubject = StudyValidator.cleanText(subjectInput, StudyTime.MAX_SUBJECT_TEXT)
         var feedback = ""
-        val result = mutateArchive(clearRecovered = true) { current, now ->
+        val result = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
             val active = current.active
             when {
                 active == null || active.intervals.isEmpty() -> {
@@ -105,7 +199,8 @@ class StudyRepository(
                         intervals = listOf(ActiveInterval(now, null)),
                         subject = cleanSubject,
                         createdAt = now,
-                        updatedAt = now
+                        updatedAt = now,
+                        lastSeenMs = now
                     )
                     current.copy(active = started, activeUpdatedAt = now, updatedAt = now)
                 }
@@ -118,7 +213,8 @@ class StudyRepository(
                     val paused = active.copy(
                         intervals = updatedIntervals,
                         subject = cleanSubject.ifEmpty { active.subject },
-                        updatedAt = now
+                        updatedAt = now,
+                        lastSeenMs = now
                     )
                     current.copy(active = paused, activeUpdatedAt = now, updatedAt = now)
                 }
@@ -130,7 +226,8 @@ class StudyRepository(
                     val resumed = active.copy(
                         intervals = active.intervals + ActiveInterval(now, null),
                         subject = cleanSubject.ifEmpty { active.subject },
-                        updatedAt = now
+                        updatedAt = now,
+                        lastSeenMs = now
                     )
                     current.copy(active = resumed, activeUpdatedAt = now, updatedAt = now)
                 }
@@ -142,7 +239,7 @@ class StudyRepository(
     suspend fun finishSession(subjectInput: String): Result<String> = withContext(ioLane) {
         val cleanSubject = StudyValidator.cleanText(subjectInput, StudyTime.MAX_SUBJECT_TEXT)
         var feedback = ""
-        val result = mutateArchive(clearRecovered = true) { current, now ->
+        val result = mutateArchive(clearRecovered = true, clearStale = true) { current, now ->
             val active = current.active ?: return@mutateArchive current
             val closed = active.intervals.mapNotNull { iv ->
                 val end = if (iv.endMs == null) maxOf(iv.startMs + 1L, now) else iv.endMs
@@ -181,7 +278,7 @@ class StudyRepository(
             val active = current.active ?: return@mutateArchive current
             if (active.subject == clean) return@mutateArchive current
             current.copy(
-                active = active.copy(subject = clean, updatedAt = now),
+                active = active.copy(subject = clean, updatedAt = now, lastSeenMs = now),
                 activeUpdatedAt = now,
                 updatedAt = now
             )
@@ -244,7 +341,10 @@ class StudyRepository(
             }
             database.replacePhotoRecords(existing)
             photoVault.sweepOrphans(existing.map { it.filename }.toSet())
-            _state.value = _state.value.copy(photoRecords = existing)
+            _state.value = _state.value.copy(
+                photoRecords = existing,
+                vaultSizeBytes = computeVaultBytes(existing)
+            )
             added
         }
     }
@@ -253,7 +353,10 @@ class StudyRepository(
         runCatching {
             database.replacePhotoRecords(emptyList())
             photoVault.deleteAll()
-            _state.value = _state.value.copy(photoRecords = emptyList())
+            _state.value = _state.value.copy(
+                photoRecords = emptyList(),
+                vaultSizeBytes = computeVaultBytes(emptyList())
+            )
         }
     }
 
@@ -276,41 +379,67 @@ class StudyRepository(
         }
     }
 
-    suspend fun restoreBackupFromUri(contentResolver: ContentResolver, uri: Uri): Result<RestoreSummary> =
-        withContext(ioLane) {
-            runCatching {
-                val reportedSize = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
-                    if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
-                }
-                if (reportedSize != null && reportedSize > StudyTime.MAX_BACKUP_BYTES) {
-                    throw IllegalArgumentException("Backup is larger than 25 MB and was not imported.")
-                }
+    suspend fun inspectBackupFromUri(
+        contentResolver: ContentResolver,
+        uri: Uri
+    ): Result<BackupPreview> = withContext(ioLane) {
+        runCatching {
+            val reportedSize = contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null
+            }
+            if (reportedSize != null && reportedSize > StudyTime.MAX_BACKUP_BYTES) {
+                throw IllegalArgumentException("Backup is larger than 25 MB and was not imported.")
+            }
 
-                val bytes = contentResolver.openInputStream(uri)?.use { input ->
-                    val baos = ByteArrayOutputStream()
-                    val buf = ByteArray(8192)
-                    var total = 0L
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read == -1) break
-                        total += read
-                        if (total > StudyTime.MAX_BACKUP_BYTES) {
-                            throw IllegalArgumentException("Backup is larger than 25 MB and was not imported.")
-                        }
-                        baos.write(buf, 0, read)
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val baos = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buf)
+                    if (read == -1) break
+                    total += read
+                    if (total > StudyTime.MAX_BACKUP_BYTES) {
+                        throw IllegalArgumentException("Backup is larger than 25 MB and was not imported.")
                     }
-                    baos.toByteArray()
-                } ?: throw IllegalArgumentException("Could not read selected backup file.")
+                    baos.write(buf, 0, read)
+                }
+                baos.toByteArray()
+            } ?: throw IllegalArgumentException("Could not read selected backup file.")
 
-                val now = System.currentTimeMillis()
-                val decoded = BackupCodec.decodeBackup(bytes.toString(Charsets.UTF_8), bytes.size.toLong(), now)
-                val beforeCount = _state.value.archive.blocks.size
-                val merged = StudyValidator.mergeArchives(_state.value.archive, decoded.archive, now)
-                database.writeArchiveAtomic(merged.copy(photos = emptyList()), now)
+            val now = System.currentTimeMillis()
+            BackupCodec.inspectBackup(
+                jsonText = bytes.toString(Charsets.UTF_8),
+                existingArchive = _state.value.archive,
+                byteSize = bytes.size.toLong(),
+                nowMs = now
+            )
+        }
+    }
 
-                val existingPhotos = _state.value.photoRecords.toMutableList()
+    suspend fun applyBackupPreview(
+        preview: BackupPreview,
+        recoverDeleted: Boolean,
+        restoreProfile: Boolean,
+        restorePhotos: Boolean
+    ): Result<RestoreSummary> = withContext(ioLane) {
+        runCatching {
+            val now = System.currentTimeMillis()
+            val beforeVisible = _state.value.archive.visibleBlocks().size
+            val merged = StudyValidator.mergeArchives(
+                local = _state.value.archive,
+                incoming = preview.archive,
+                nowMs = now,
+                recoverDeleted = recoverDeleted,
+                restoreProfile = restoreProfile,
+                restorePhotos = restorePhotos
+            )
+            database.writeArchiveAtomic(merged.copy(photos = emptyList()), now)
+
+            val existingPhotos = _state.value.photoRecords.toMutableList()
+            if (restorePhotos && preview.archive.photos.isNotEmpty()) {
                 val existingDataUrls = existingPhotos.mapNotNull { photoVault.exportAsDataUrl(it.filename) }.toMutableSet()
-                for (dataUrl in decoded.archive.photos) {
+                for (dataUrl in preview.archive.photos) {
                     if (existingPhotos.size >= StudyTime.MAX_PHOTOS) break
                     if (dataUrl in existingDataUrls) continue
                     val imported = photoVault.importFromDataUrl(dataUrl, existingPhotos.size)
@@ -321,20 +450,22 @@ class StudyRepository(
                 }
                 database.replacePhotoRecords(existingPhotos)
                 photoVault.sweepOrphans(existingPhotos.map { it.filename }.toSet())
-
-                _state.value = _state.value.copy(
-                    archive = merged.copy(photos = emptyList()),
-                    photoRecords = existingPhotos,
-                    storageError = null
-                )
-                RestoreSummary(
-                    addedBlocks = (merged.blocks.size - beforeCount).coerceAtLeast(0),
-                    skippedInvalid = decoded.invalidCount
-                )
             }
-        }
 
-    suspend fun exportPdfToUri(contentResolver: ContentResolver, uri: Uri): Result<Unit> = withContext(ioLane) {
+            _state.value = _state.value.copy(
+                archive = merged.copy(photos = emptyList()),
+                photoRecords = existingPhotos,
+                vaultSizeBytes = computeVaultBytes(existingPhotos),
+                storageError = null
+            )
+            RestoreSummary(
+                addedBlocks = (merged.visibleBlocks().size - beforeVisible).coerceAtLeast(0),
+                skippedInvalid = preview.skippedInvalidCount
+            )
+        }
+    }
+
+    suspend fun exportPdfToUri(contentResolver: ContentResolver, uri: Uri): Result<String> = withContext(ioLane) {
         runCatching {
             val archive = _state.value.archive
             contentResolver.openOutputStream(uri)?.use { out ->
@@ -351,13 +482,19 @@ class StudyRepository(
                 archive = StudyArchive(),
                 photoRecords = emptyList(),
                 recoveredAtBoot = false,
+                staleSessionCandidate = null,
+                vaultSizeBytes = computeVaultBytes(emptyList()),
                 storageError = null
             )
         }
     }
 
+    private fun computeVaultBytes(photos: List<PhotoRecord>): Long =
+        database.databaseDiskBytes() + photos.sumOf { it.sizeBytes.toLong() }
+
     private fun mutateArchive(
         clearRecovered: Boolean = false,
+        clearStale: Boolean = false,
         transform: (StudyArchive, Long) -> StudyArchive
     ): Result<Unit> = runCatching {
         val now = System.currentTimeMillis()
@@ -366,6 +503,8 @@ class StudyRepository(
         _state.value = _state.value.copy(
             archive = next,
             recoveredAtBoot = if (clearRecovered) false else _state.value.recoveredAtBoot,
+            staleSessionCandidate = if (clearStale) null else _state.value.staleSessionCandidate,
+            vaultSizeBytes = computeVaultBytes(_state.value.photoRecords),
             storageError = null
         )
     }.onFailure { err ->

@@ -1,334 +1,343 @@
 package com.akhm.study.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.akhm.study.domain.StudyStats
+import com.akhm.study.domain.StudyArchive
+import com.akhm.study.domain.StudyStatsEngine
 import com.akhm.study.domain.StudyTime
-import com.akhm.study.ui.theme.DangerActionButton
-import com.akhm.study.ui.theme.GhostActionButton
 import com.akhm.study.ui.theme.GlassPanel
-import com.akhm.study.ui.theme.GlassTextField
-import com.akhm.study.ui.theme.KeyValueRow
-import com.akhm.study.ui.theme.LocalAkhmColors
-import com.akhm.study.ui.theme.MetricGlassCard
-import com.akhm.study.ui.theme.NeonPill
-import com.akhm.study.ui.theme.PillTone
-import com.akhm.study.ui.theme.PrimaryGradientButton
-import com.akhm.study.ui.theme.SoftActionButton
+import com.akhm.study.ui.theme.HudSectionLabel
+import com.akhm.study.ui.theme.LocalNeonPalette
+import com.akhm.study.ui.theme.NeonDangerButton
+import com.akhm.study.ui.theme.NeonPrimaryButton
+import com.akhm.study.ui.theme.NeonSecondaryButton
 import java.util.Locale
 
 @Composable
 fun StatsScreen(
-    stats: StudyStats,
+    archive: StudyArchive,
     walActive: Boolean,
-    storageError: String?,
-    hasPhotos: Boolean,
+    vaultSizeBytes: Long,
+    nowMs: Long,
     onExportPdf: () -> Unit,
     onExportBackup: () -> Unit,
-    onRestoreBackup: () -> Unit,
-    onEditProfile: () -> Unit,
-    onRemovePhotos: () -> Unit,
-    onOpenAbout: () -> Unit,
-    onEraseArchive: () -> Unit,
-    modifier: Modifier = Modifier
+    onImportBackup: () -> Unit,
+    onEraseArchive: () -> Unit
 ) {
-    val colors = LocalAkhmColors.current
-    var eraseExpanded by remember { mutableStateOf(false) }
-    var eraseText by remember { mutableStateOf("") }
-    var showEraseDialog by remember { mutableStateOf(false) }
+    val palette = LocalNeonPalette.current
+    val stats = remember(archive, nowMs / 1000L) {
+        StudyStatsEngine.compute(archive, nowMs)
+    }
+    var eraseConfirm by rememberSaveable { mutableStateOf("") }
 
-    if (showEraseDialog) {
-        AlertDialog(
-            onDismissRequest = { showEraseDialog = false },
-            title = { Text("Permanently erase archive?") },
-            text = { Text("All study blocks, streaks, profile names, and saved photos will be permanently deleted from this device. This cannot be undone.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showEraseDialog = false
-                        eraseText = ""
-                        eraseExpanded = false
-                        onEraseArchive()
-                    }
-                ) {
-                    Text("Erase forever", color = colors.red, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showEraseDialog = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
+    val vaultSizeLabel = if (vaultSizeBytes >= 1024L * 1024L) {
+        String.format(Locale.US, "%.2f MB", vaultSizeBytes / (1024.0 * 1024.0))
+    } else {
+        String.format(Locale.US, "%.1f KB", vaultSizeBytes / 1024.0)
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
-        ) {
-            Column {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Hero Lifetime Telemetry
+        GlassPanel(modifier = Modifier.fillMaxWidth(), strong = true, highlightBorder = true, cornerRadius = 26.dp) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                HudSectionLabel(text = "Lifetime Telemetry")
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "SIGNAL, NOT NOISE",
-                    color = colors.muted,
+                    text = StudyTime.formatDuration(stats.totalMs),
+                    color = palette.sandTop,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.4.sp
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 30.sp
                 )
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Your statistics",
-                    color = colors.ink,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "Digest ID: ${stats.digestHex.take(12).uppercase()}  •  ${stats.studiedDays} study day(s)",
+                    color = palette.mute,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
                 )
-            }
-            NeonPill(text = "LIVE TOTALS", tone = PillTone.INFO)
-        }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            MetricGlassCard(
-                label = "TOTAL STUDY TIME",
-                value = StudyTime.formatDuration(stats.totalMs),
-                description = "Exact interval durations",
-                modifier = Modifier.weight(1f)
-            )
-            MetricGlassCard(
-                label = "STUDY BLOCKS",
-                value = stats.blocks.size.toString(),
-                description = "Saved, non-deleted blocks",
-                modifier = Modifier.weight(1f)
-            )
-        }
+                Spacer(Modifier.height(16.dp))
 
-        Spacer(modifier = Modifier.height(14.dp))
-        GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
-            Text(
-                text = "Overview",
-                color = colors.ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            val overview = listOf(
-                "Study days" to stats.studiedDaysCount.toString(),
-                "Average per studied day" to StudyTime.formatDuration(stats.averagePerStudiedDayMs),
-                "Longest block" to StudyTime.formatDuration(stats.longestBlockMs),
-                "Current streak" to "${stats.currentStreakDays} days",
-                "Longest streak" to "${stats.longestStreakDays} days"
-            )
-            overview.forEachIndexed { idx, (k, v) ->
-                KeyValueRow(keyText = k, valueText = v, showDivider = idx < overview.lastIndex)
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "By month",
-                color = colors.ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            val months = stats.months.entries.sortedByDescending { it.key }
-            if (months.isEmpty()) {
-                Text("No records yet.", color = colors.muted, fontSize = 12.sp)
-            } else {
-                months.forEachIndexed { idx, (ym, ms) ->
-                    KeyValueRow(
-                        keyText = StudyTime.formatMonthYear(ym),
-                        valueText = StudyTime.formatDuration(ms),
-                        showDivider = idx < months.lastIndex
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricTile(
+                        label = "TODAY",
+                        value = StudyTime.formatDuration(stats.todayMs),
+                        accent = palette.accent,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricTile(
+                        label = "SESSIONS",
+                        value = stats.sessionCount.toString(),
+                        accent = palette.accent2,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-            }
-
-            Spacer(modifier = Modifier.height(18.dp))
-            Text(
-                text = "By subject",
-                color = colors.ink,
-                fontWeight = FontWeight.Bold,
-                fontSize = 15.sp,
-                modifier = Modifier.padding(bottom = 8.dp)
-            )
-            val subjects = stats.subjects.entries.sortedByDescending { it.value }
-            if (subjects.isEmpty()) {
-                Text("No records yet.", color = colors.muted, fontSize = 12.sp)
-            } else {
-                subjects.forEachIndexed { idx, (sub, ms) ->
-                    KeyValueRow(
-                        keyText = sub,
-                        valueText = StudyTime.formatDuration(ms),
-                        showDivider = idx < subjects.lastIndex
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    MetricTile(
+                        label = "CURRENT STREAK",
+                        value = "${stats.currentStreak}d",
+                        accent = palette.ok,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MetricTile(
+                        label = "BEST STREAK",
+                        value = "${stats.bestStreak}d",
+                        accent = palette.sand,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
-        GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(15.dp))
-                    .background(colors.ink.copy(alpha = 0.03f))
-                    .border(1.dp, colors.line, RoundedCornerShape(15.dp))
-                    .padding(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                    Text(
-                        text = if (storageError == null) "Offline SQLite Vault" else "Vault Error",
-                        color = if (storageError == null) colors.ink else colors.red,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        text = storageError
-                            ?: if (walActive) "WAL mode active · Zero network access · Automatic atomic saves." else "Local SQLite active · Zero network access.",
-                        color = colors.muted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
+        // Monthly Breakdown
+        if (stats.months.isNotEmpty()) {
+            GlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    HudSectionLabel(text = "Monthly Breakdown")
+                    Spacer(Modifier.height(12.dp))
+                    val maxMonthMs = stats.months.maxOf { it.totalMs }.coerceAtLeast(1L)
+                    stats.months.take(6).forEach { m ->
+                        val frac = (m.totalMs.toFloat() / maxMonthMs.toFloat()).coerceIn(0.05f, 1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = StudyTime.formatMonthYear(m.month),
+                                color = palette.ink,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                text = StudyTime.formatDuration(m.totalMs),
+                                color = palette.accent,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(7.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.line)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Brush.horizontalGradient(listOf(palette.accent, palette.accent2)))
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
                 }
-                NeonPill(
-                    text = if (storageError == null) "OFFLINE" else "ERROR",
-                    tone = if (storageError == null) PillTone.LIVE else PillTone.WARN
+            }
+        }
+
+        // Top Subjects
+        if (stats.subjects.isNotEmpty()) {
+            GlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    HudSectionLabel(text = "Top Subjects")
+                    Spacer(Modifier.height(12.dp))
+                    val maxSubMs = stats.subjects.maxOf { it.totalMs }.coerceAtLeast(1L)
+                    stats.subjects.take(8).forEach { s ->
+                        val frac = (s.totalMs.toFloat() / maxSubMs.toFloat()).coerceIn(0.05f, 1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = s.subject,
+                                color = palette.ink,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${StudyTime.formatDuration(s.totalMs)} (${s.sessions})",
+                                color = palette.sandTop,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(Modifier.height(5.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(palette.line)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .fillMaxHeight()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Brush.horizontalGradient(listOf(palette.sand, palette.sandTop)))
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+
+        // Verified PDF & Universal Backup Controls
+        GlassPanel(modifier = Modifier.fillMaxWidth(), strong = true, cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                HudSectionLabel(text = "Backup & Verified PDF")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "100% offline. Export a checksum-verified PDF report or JSON backup compatible with AKHM v3, CHRONO//GLASS v2, and legacy v1.",
+                    color = palette.mute,
+                    style = MaterialTheme.typography.bodyMedium
                 )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(22.dp))
-        Text(
-            text = "PORTABLE ARCHIVE",
-            color = colors.muted,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            letterSpacing = 1.4.sp
-        )
-        Text(
-            text = "Backup & reports",
-            color = colors.ink,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(bottom = 12.dp)
-        )
-
-        GlassPanel(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(18.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                PrimaryGradientButton(
-                    text = "Export report / Save as PDF ↗",
+                Spacer(Modifier.height(14.dp))
+                NeonPrimaryButton(
+                    text = "EXPORT VERIFIED PDF REPORT",
                     onClick = onExportPdf,
                     modifier = Modifier.fillMaxWidth()
                 )
-                SoftActionButton(
-                    text = "Download complete backup (.json)",
-                    onClick = onExportBackup,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                SoftActionButton(
-                    text = "Restore / merge a backup",
-                    onClick = onRestoreBackup,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "Backups use v3 study-hour-flow-backup JSON (including saved & deleted blocks, active session, profile, and photos). Restoring merges safely without silently overwriting your archive.",
-                    color = colors.muted,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-                GhostActionButton(
-                    text = "Change names",
-                    onClick = onEditProfile,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (hasPhotos) {
-                    GhostActionButton(
-                        text = "Remove saved photos",
-                        onClick = onRemovePhotos,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                GhostActionButton(
-                    text = "About AKHM",
-                    onClick = onOpenAbout,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                // Danger Zone
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(colors.ink.copy(alpha = 0.03f))
-                        .border(1.dp, colors.line, RoundedCornerShape(16.dp))
-                        .padding(14.dp)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(
-                        text = "Permanently erase this archive",
-                        color = colors.red,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { eraseExpanded = !eraseExpanded }
+                    NeonSecondaryButton(
+                        text = "EXPORT JSON",
+                        onClick = onExportBackup,
+                        modifier = Modifier.weight(1f)
                     )
-                    AnimatedVisibility(visible = eraseExpanded) {
-                        Column(modifier = Modifier.padding(top = 10.dp)) {
-                            Text(
-                                text = "Download a backup first. This removes all data from this device and cannot be undone.",
-                                color = colors.muted,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(bottom = 10.dp)
-                            )
-                            GlassTextField(
-                                value = eraseText,
-                                onValueChange = { eraseText = it.uppercase(Locale.ROOT) },
-                                label = "TYPE ERASE TO CONFIRM",
-                                placeholder = "ERASE",
-                                maxLength = 10
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            DangerActionButton(
-                                text = "Erase this archive",
-                                enabled = eraseText.trim().uppercase(Locale.ROOT) == "ERASE",
-                                onClick = { showEraseDialog = true },
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                    NeonSecondaryButton(
+                        text = "RESTORE JSON",
+                        onClick = onImportBackup,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
+
+        // Local Vault & Danger Zone
+        GlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                HudSectionLabel(text = "Local Vault & Danger Zone")
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "SQLite WAL: ${if (walActive) "ACTIVE" else "STANDARD"}  •  On-device size: $vaultSizeLabel  •  Zero Internet Permission",
+                    color = palette.mute,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = eraseConfirm,
+                    onValueChange = { eraseConfirm = it },
+                    label = { Text("Type ERASE to permanently wipe archive") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.bad,
+                        unfocusedBorderColor = palette.line,
+                        focusedLabelColor = palette.bad,
+                        unfocusedLabelColor = palette.mute,
+                        focusedTextColor = palette.ink,
+                        unfocusedTextColor = palette.ink
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(10.dp))
+                NeonDangerButton(
+                    text = "PERMANENTLY ERASE ARCHIVE",
+                    enabled = eraseConfirm.trim().equals("ERASE", ignoreCase = false),
+                    onClick = {
+                        eraseConfirm = ""
+                        onEraseArchive()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        Spacer(Modifier.height(92.dp))
+    }
+}
+
+@Composable
+private fun MetricTile(
+    label: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNeonPalette.current
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(palette.glass)
+            .border(1.dp, accent.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Text(
+            text = label,
+            color = palette.mute,
+            style = MaterialTheme.typography.labelSmall
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = value,
+            color = accent,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp
+        )
     }
 }

@@ -16,112 +16,133 @@ import androidx.compose.ui.unit.sp
 import com.akhm.study.domain.AppThemeMode
 
 @Immutable
-data class AkhmColors(
+data class NeonGlassPalette(
     val isDark: Boolean,
-    val bg: Color,
-    val bg2: Color,
+    val bg0: Color,
+    val bg1: Color,
     val glass: Color,
-    val glass2: Color,
+    val glassStrong: Color,
+    val glassEdge: Color,
     val line: Color,
-    val line2: Color,
+    val lineBright: Color,
     val ink: Color,
-    val muted: Color,
-    val cyan: Color,
-    val blue: Color,
-    val violet: Color,
-    val mint: Color,
-    val amber: Color,
-    val red: Color,
-    val shadow: Color,
-    val navSurface: Color,
-    val inputBg: Color,
+    val mute: Color,
+    val accent: Color,
+    val accent2: Color,
+    val sand: Color,
+    val sandTop: Color,
+    val ok: Color,
+    val warn: Color,
+    val bad: Color,
     val orbCyan: Color,
     val orbViolet: Color,
-    val matrixLine: Color
+    val orbAmber: Color,
+    val gridLine: Color
 )
 
-val DarkAkhmColors = AkhmColors(
+val ChronoDarkPalette = NeonGlassPalette(
     isDark = true,
-    bg = Color(0xFF070B17),
-    bg2 = Color(0xFF0C1326),
-    glass = Color(0xB3101930),
-    glass2 = Color(0xD614203B),
-    line = Color(0x2E8FAEE2),
-    line2 = Color(0x5279EEFF),
-    ink = Color(0xFFEFF8FF),
-    muted = Color(0xFF9EB3CF),
-    cyan = Color(0xFF6AF0FF),
-    blue = Color(0xFF7D9CFF),
-    violet = Color(0xFFBD8CFF),
-    mint = Color(0xFF83FFD1),
-    amber = Color(0xFFFFCF78),
-    red = Color(0xFFFF7D98),
-    shadow = Color(0x57000000),
-    navSurface = Color(0xD4080F1F),
-    inputBg = Color(0x45040A16),
-    orbCyan = Color(0x8C32DAFF),
-    orbViolet = Color(0x6BA15BFF),
-    matrixLine = Color(0x1277A7E5)
+    bg0 = Color(0xFF050814),
+    bg1 = Color(0xFF0A1026),
+    glass = Color(0x940E1630),
+    glassStrong = Color(0xD1101938),
+    glassEdge = Color(0x3878DCFF),
+    line = Color(0x2E6EA8FF),
+    lineBright = Color(0x8C00F0FF),
+    ink = Color(0xFFEDF4FF),
+    mute = Color(0xFF8FA3CC),
+    accent = Color(0xFF00F0FF),
+    accent2 = Color(0xFF8B5CF6),
+    sand = Color(0xFFFFB830),
+    sandTop = Color(0xFFFFD166),
+    ok = Color(0xFF10F5A0),
+    warn = Color(0xFFFFB830),
+    bad = Color(0xFFFF4D6D),
+    orbCyan = Color(0x3800F0FF),
+    orbViolet = Color(0x3D8B5CF6),
+    orbAmber = Color(0x2EFFB830),
+    gridLine = Color(0x1400F0FF)
 )
 
-val LightAkhmColors = AkhmColors(
+val ChronoLightPalette = NeonGlassPalette(
     isDark = false,
-    bg = Color(0xFFEAF1FB),
-    bg2 = Color(0xFFDCE8F8),
-    glass = Color(0xBDFFFFFF),
-    glass2 = Color(0xE6FFFFFF),
-    line = Color(0x29365382),
-    line2 = Color(0x5C149CB8),
-    ink = Color(0xFF12223C),
-    muted = Color(0xFF586D89),
-    cyan = Color(0xFF087F99),
-    blue = Color(0xFF4269D8),
-    violet = Color(0xFF8554BD),
-    mint = Color(0xFF087D61),
-    amber = Color(0xFF98600A),
-    red = Color(0xFFB93458),
-    shadow = Color(0x1F28436E),
-    navSurface = Color(0xE0F7FBFF),
-    inputBg = Color(0xA6FFFFFF),
-    orbCyan = Color(0x5732DAFF),
-    orbViolet = Color(0x47A15BFF),
-    matrixLine = Color(0x0F365382)
+    bg0 = Color(0xFFEEF2FF),
+    bg1 = Color(0xFFE0E7FF),
+    glass = Color(0xA3FFFFFF),
+    glassStrong = Color(0xD9FFFFFF),
+    glassEdge = Color(0xEBFFFFFF),
+    line = Color(0x2E4452A0),
+    lineBright = Color(0x730088CC),
+    ink = Color(0xFF0D1229),
+    mute = Color(0xFF4A5378),
+    accent = Color(0xFF0088CC),
+    accent2 = Color(0xFF6246EA),
+    sand = Color(0xFFD97706),
+    sandTop = Color(0xFFF59E0B),
+    ok = Color(0xFF059669),
+    warn = Color(0xFFD97706),
+    bad = Color(0xFFDC2626),
+    orbCyan = Color(0x290088CC),
+    orbViolet = Color(0x266246EA),
+    orbAmber = Color(0x21D97706),
+    gridLine = Color(0x124452A0)
 )
 
-val LocalAkhmColors = staticCompositionLocalOf { DarkAkhmColors }
+val LocalNeonPalette = staticCompositionLocalOf { ChronoDarkPalette }
 
 private val AkhmTypography = Typography(
-    headlineLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.ExtraBold,
-        fontSize = 32.sp,
-        lineHeight = 36.sp,
-        letterSpacing = (-0.8).sp
+    displayLarge = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 54.sp,
+        letterSpacing = (-1).sp,
+        fontFeatureSettings = "tnum"
     ),
-    headlineSmall = TextStyle(
+    headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 24.sp,
         letterSpacing = (-0.4).sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 18.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
-        lineHeight = 21.sp
+        lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 21.sp
+        fontSize = 13.5.sp,
+        lineHeight = 20.sp
+    ),
+    labelLarge = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Bold,
+        fontSize = 13.sp,
+        letterSpacing = 0.8.sp
+    ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 11.5.sp,
+        letterSpacing = 1.0.sp
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 10.sp,
-        letterSpacing = 1.4.sp
+        fontWeight = FontWeight.Medium,
+        fontSize = 10.5.sp,
+        letterSpacing = 1.2.sp
     )
 )
 
@@ -130,40 +151,44 @@ fun AkhmTheme(
     themeMode: AppThemeMode,
     content: @Composable () -> Unit
 ) {
-    val palette = if (themeMode == AppThemeMode.DARK) DarkAkhmColors else LightAkhmColors
+    val palette = if (themeMode == AppThemeMode.DARK) ChronoDarkPalette else ChronoLightPalette
     val colorScheme = if (palette.isDark) {
         darkColorScheme(
-            background = palette.bg,
-            surface = palette.glass,
-            surfaceVariant = palette.glass2,
+            primary = palette.accent,
+            onPrimary = Color(0xFF04101D),
+            secondary = palette.accent2,
+            onSecondary = Color.White,
+            tertiary = palette.sand,
+            background = palette.bg0,
             onBackground = palette.ink,
+            surface = palette.bg1,
             onSurface = palette.ink,
-            onSurfaceVariant = palette.muted,
-            primary = palette.cyan,
-            secondary = palette.blue,
-            tertiary = palette.violet,
-            error = palette.red,
-            outline = palette.line,
-            outlineVariant = palette.line2
+            surfaceVariant = palette.glassStrong,
+            onSurfaceVariant = palette.mute,
+            error = palette.bad,
+            onError = Color.White,
+            outline = palette.line
         )
     } else {
         lightColorScheme(
-            background = palette.bg,
-            surface = palette.glass,
-            surfaceVariant = palette.glass2,
+            primary = palette.accent,
+            onPrimary = Color.White,
+            secondary = palette.accent2,
+            onSecondary = Color.White,
+            tertiary = palette.sand,
+            background = palette.bg0,
             onBackground = palette.ink,
+            surface = palette.bg1,
             onSurface = palette.ink,
-            onSurfaceVariant = palette.muted,
-            primary = palette.cyan,
-            secondary = palette.blue,
-            tertiary = palette.violet,
-            error = palette.red,
-            outline = palette.line,
-            outlineVariant = palette.line2
+            surfaceVariant = palette.glassStrong,
+            onSurfaceVariant = palette.mute,
+            error = palette.bad,
+            onError = Color.White,
+            outline = palette.line
         )
     }
 
-    CompositionLocalProvider(LocalAkhmColors provides palette) {
+    CompositionLocalProvider(LocalNeonPalette provides palette) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = AkhmTypography,

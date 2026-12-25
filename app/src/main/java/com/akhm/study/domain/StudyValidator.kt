@@ -86,18 +86,21 @@ object StudyValidator {
         subject: String?,
         createdAt: Long?,
         updatedAt: Long?,
+        lastSeenMs: Long? = null,
         nowMs: Long
     ): ActiveSession? {
         if (!isSafeId(id)) return null
         val intervals = validateActiveIntervals(rawIntervals, nowMs) ?: return null
         val resolvedCreated = createdAt?.takeIf { isFiniteTime(it, nowMs) } ?: intervals.first().startMs
         val resolvedUpdated = updatedAt?.takeIf { isFiniteTime(it, nowMs) } ?: nowMs
+        val resolvedSeen = lastSeenMs?.takeIf { isFiniteTime(it, nowMs) } ?: resolvedUpdated
         return ActiveSession(
             id = id!!,
             intervals = intervals,
             subject = cleanText(subject, StudyTime.MAX_SUBJECT_TEXT),
             createdAt = resolvedCreated,
-            updatedAt = resolvedUpdated
+            updatedAt = resolvedUpdated,
+            lastSeenMs = resolvedSeen
         )
     }
 
@@ -112,10 +115,6 @@ object StudyValidator {
         }.getOrDefault(false)
     }
 
-    /**
-     * Validates a manually entered missed study block against all bounds and overlaps.
-     * Returns null when valid, or a user-facing error message when invalid.
-     */
     fun validateMissedBlock(
         startMs: Long,
         endMs: Long,
@@ -144,10 +143,6 @@ object StudyValidator {
         return null
     }
 
-    /**
-     * Deterministic commutative merge: higher updatedAt wins; ties prefer deletedAt != null;
-     * when both deletedAt are non-null, higher deletedAt wins.
-     */
     fun mergeBlocks(local: List<StudyBlock>, incoming: List<StudyBlock>): List<StudyBlock> {
         val map = LinkedHashMap<String, StudyBlock>(local.size + incoming.size)
         for (candidate in local + incoming) {
@@ -173,18 +168,40 @@ object StudyValidator {
         }
     }
 
-    fun mergeArchives(local: StudyArchive, incoming: StudyArchive, nowMs: Long): StudyArchive {
-        val mergedBlocks = mergeBlocks(local.blocks, incoming.blocks)
-        val useIncomingProfile = incoming.profile != null &&
-            (local.profile == null || incoming.profileUpdatedAt > local.profileUpdatedAt)
+    fun mergeArchives(
+        local: StudyArchive,
+        incoming: StudyArchive,
+        nowMs: Long,
+        recoverDeleted: Boolean = false,
+        restoreProfile: Boolean = true,
+        restorePhotos: Boolean = true
+    ): StudyArchive {
+        val existingById = local.blocks.associateBy { it.id }
+        val adjustedIncoming = if (recoverDeleted) {
+            incoming.blocks.map { inc ->
+                val ex = existingById[inc.id]
+                if (inc.deletedAt == null && ex != null && ex.deletedAt != null) {
+                    inc.copy(updatedAt = maxOf(nowMs, ex.updatedAt + 1L), deletedAt = null)
+                } else {
+                    inc
+                }
+            }
+        } else {
+            incoming.blocks
+        }
+        val mergedBlocks = mergeBlocks(local.blocks, adjustedIncoming)
+        val useIncomingProfile = restoreProfile && incoming.profile != null &&
+            (local.profile == null || incoming.profileUpdatedAt >= local.profileUpdatedAt)
         val useIncomingActive = incoming.activeUpdatedAt > local.activeUpdatedAt
-        val mergedPhotos = (local.photos + incoming.photos)
-            .distinct()
-            .take(StudyTime.MAX_PHOTOS)
+        val mergedPhotos = if (restorePhotos) {
+            (local.photos + incoming.photos).distinct().take(StudyTime.MAX_PHOTOS)
+        } else {
+            local.photos
+        }
         return StudyArchive(
             schema = StudyTime.SCHEMA_VERSION,
             profile = if (useIncomingProfile) incoming.profile else local.profile,
-            profileUpdatedAt = if (useIncomingProfile) incoming.profileUpdatedAt else local.profileUpdatedAt,
+            profileUpdatedAt = if (useIncomingProfile) maxOf(incoming.profileUpdatedAt, nowMs) else local.profileUpdatedAt,
             blocks = mergedBlocks,
             active = if (useIncomingActive) incoming.active else local.active,
             activeUpdatedAt = if (useIncomingActive) incoming.activeUpdatedAt else local.activeUpdatedAt,

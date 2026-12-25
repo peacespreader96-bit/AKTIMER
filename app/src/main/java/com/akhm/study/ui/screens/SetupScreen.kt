@@ -1,149 +1,170 @@
 package com.akhm.study.ui.screens
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akhm.study.R
-import com.akhm.study.domain.StudyProfile
 import com.akhm.study.domain.StudyTime
+import com.akhm.study.ui.components.HourglassCanvas
 import com.akhm.study.ui.theme.GlassPanel
-import com.akhm.study.ui.theme.GlassTextField
-import com.akhm.study.ui.theme.LocalAkhmColors
-import com.akhm.study.ui.theme.NeonPill
-import com.akhm.study.ui.theme.PillTone
-import com.akhm.study.ui.theme.PrimaryGradientButton
+import com.akhm.study.ui.theme.HudSectionLabel
+import com.akhm.study.ui.theme.LocalNeonPalette
+import com.akhm.study.ui.theme.NeonPrimaryButton
+import com.akhm.study.ui.theme.NeonSecondaryButton
+import com.akhm.study.ui.theme.StatusPill
 
 @Composable
 fun SetupScreen(
-    existingProfile: StudyProfile?,
-    onSaveProfile: (name: String, timerName: String) -> Unit,
-    onOpenLinkError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    onSaveProfile: (String, String) -> Unit,
+    onRestoreBackup: () -> Unit,
+    onOpenAbout: () -> Unit
 ) {
-    val colors = LocalAkhmColors.current
-    val uriHandler = LocalUriHandler.current
-    val igUrl = stringResource(R.string.about_instagram_url)
+    val palette = LocalNeonPalette.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var timerName by rememberSaveable { mutableStateOf("AKHM Study") }
 
-    var name by remember(existingProfile) { mutableStateOf(existingProfile?.name.orEmpty()) }
-    var timerName by remember(existingProfile) { mutableStateOf(existingProfile?.timerName.orEmpty()) }
-    var validationError by remember { mutableStateOf<String?>(null) }
-
-    GlassPanel(
-        modifier = modifier
-            .fillMaxWidth()
-            .widthIn(max = 600.dp)
-            .padding(top = 12.dp),
-        contentPadding = PaddingValues(24.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
-        NeonPill(
-            text = "INITIALIZE YOUR ARCHIVE",
-            tone = PillTone.INFO,
-            showPulseDot = true
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        Text(
-            text = buildAnnotatedString {
-                withStyle(SpanStyle(color = colors.ink)) { append("Your hours.\n") }
-                withStyle(SpanStyle(color = colors.cyan)) { append("Your progress.") }
-            },
-            fontSize = 34.sp,
-            lineHeight = 38.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-        Spacer(modifier = Modifier.height(10.dp))
-        Text(
-            text = "Set up your private AKHM study space. Everything works 100% offline and saves directly on this device.",
-            color = colors.muted,
-            fontSize = 14.sp,
-            lineHeight = 20.sp
-        )
-        Spacer(modifier = Modifier.height(20.dp))
+        StatusPill(text = "100% OFFLINE • ZERO NETWORK", dotColor = palette.ok)
+        Spacer(Modifier.height(16.dp))
 
-        GlassTextField(
-            value = name,
-            onValueChange = {
-                name = it
-                validationError = null
-            },
-            label = "YOUR NAME",
-            placeholder = "e.g. Afroz",
-            maxLength = StudyTime.MAX_PROFILE_TEXT
-        )
-        Spacer(modifier = Modifier.height(14.dp))
-        GlassTextField(
-            value = timerName,
-            onValueChange = {
-                timerName = it
-                validationError = null
-            },
-            label = "NAME YOUR TIMER",
-            placeholder = "e.g. Deep work",
-            maxLength = StudyTime.MAX_PROFILE_TEXT
+        HourglassCanvas(
+            elapsedMs = 1_260_000L,
+            isRunning = false,
+            isPaused = false,
+            flipTrigger = 0,
+            size = 132.dp
         )
 
-        if (validationError != null) {
-            Text(
-                text = validationError!!,
-                color = colors.red,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 8.dp)
-            )
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            text = stringResource(R.string.app_name),
+            color = palette.ink,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 30.sp,
+            letterSpacing = 3.sp
+        )
+        Text(
+            text = "Permanent Offline Study Hour Timer",
+            color = palette.mute,
+            style = MaterialTheme.typography.bodyMedium
+        )
+
+        Spacer(Modifier.height(22.dp))
+
+        GlassPanel(
+            modifier = Modifier.fillMaxWidth(),
+            strong = true,
+            highlightBorder = true,
+            cornerRadius = 26.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                HudSectionLabel(text = "Initialize Study Space")
+                Spacer(Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { if (it.length <= StudyTime.MAX_PROFILE_TEXT) name = it },
+                    label = { Text("Your Name") },
+                    placeholder = { Text("e.g., Afroz Khan") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.line,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.mute,
+                        focusedTextColor = palette.ink,
+                        unfocusedTextColor = palette.ink
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                OutlinedTextField(
+                    value = timerName,
+                    onValueChange = { if (it.length <= StudyTime.MAX_PROFILE_TEXT) timerName = it },
+                    label = { Text("Timer Title") },
+                    placeholder = { Text("e.g., JEE / UPSC / Deep Work") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.line,
+                        focusedLabelColor = palette.accent,
+                        unfocusedLabelColor = palette.mute,
+                        focusedTextColor = palette.ink,
+                        unfocusedTextColor = palette.ink
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(18.dp))
+
+                NeonPrimaryButton(
+                    text = "LAUNCH STUDY VAULT",
+                    enabled = name.trim().isNotEmpty() && timerName.trim().isNotEmpty(),
+                    onClick = { onSaveProfile(name, timerName) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                NeonSecondaryButton(
+                    text = "RESTORE FROM JSON BACKUP",
+                    onClick = onRestoreBackup,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
-        PrimaryGradientButton(
-            text = if (existingProfile == null) "Create my study space ↗" else "Save changes ↗",
-            onClick = {
-                if (name.trim().isEmpty() || timerName.trim().isEmpty()) {
-                    validationError = "Enter both your name and a timer name."
-                } else {
-                    onSaveProfile(name, timerName)
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
+        Spacer(Modifier.height(18.dp))
 
-        Spacer(modifier = Modifier.height(18.dp))
-        Column {
-            Text(
-                text = "Zero internet permission. Your study logs never leave this device unless you export a backup.",
-                color = colors.muted,
-                fontSize = 12.sp,
-                lineHeight = 18.sp
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "${stringResource(R.string.welcome_credit)} · ${stringResource(R.string.welcome_instagram_label)}",
-                color = colors.cyan,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier.clickable {
-                    runCatching { uriHandler.openUri(igUrl) }
-                        .onFailure { onOpenLinkError("No browser installed to open Instagram.") }
-                }
-            )
-        }
+        Text(
+            text = "${stringResource(R.string.welcome_made_by)}  •  ${stringResource(R.string.welcome_instagram_label)}",
+            color = palette.accent,
+            fontFamily = FontFamily.Monospace,
+            fontSize = 11.5.sp,
+            textDecoration = TextDecoration.Underline,
+            modifier = Modifier.clickable(onClick = onOpenAbout)
+        )
     }
 }

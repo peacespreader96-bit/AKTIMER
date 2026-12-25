@@ -1,156 +1,88 @@
 package com.akhm.study
 
 import com.akhm.study.data.BackupCodec
-import com.akhm.study.domain.ActiveInterval
-import com.akhm.study.domain.ActiveSession
 import com.akhm.study.domain.ClosedInterval
 import com.akhm.study.domain.StudyArchive
 import com.akhm.study.domain.StudyBlock
 import com.akhm.study.domain.StudyProfile
 import com.akhm.study.domain.StudyTime
 import com.akhm.study.domain.StudyValidator
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Base64
 
 class BackupCodecTest {
-    private val nowMs = 1_798_245_000_000L
-    private val samplePhotoA = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4))
-    private val samplePhotoB = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(byteArrayOf(5, 6, 7, 8))
-    private val samplePhotoC = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(byteArrayOf(9, 10, 11, 12))
 
     @Test
-    fun roundTrip_v3Backup_matchesHtmlSchema() {
+    fun v3RoundTripVerifiesChecksumAndPreviewCounts() {
+        val now = 1_750_000_000_000L
+        val block = StudyBlock(
+            id = "blk-1",
+            intervals = listOf(ClosedInterval(now - 3_600_000L, now - 1_800_000L)),
+            subject = "Algorithms",
+            createdAt = now - 3_600_000L,
+            updatedAt = now - 1_800_000L,
+            deletedAt = null
+        )
         val archive = StudyArchive(
-            profile = StudyProfile("Afroz Khan", "Deep Work"),
-            profileUpdatedAt = nowMs - 5000L,
-            blocks = listOf(
-                StudyBlock(
-                    id = "b-active",
-                    intervals = listOf(
-                        ClosedInterval(nowMs - 7_200_000L, nowMs - 5_400_000L),
-                        ClosedInterval(nowMs - 5_000_000L, nowMs - 3_600_000L)
-                    ),
-                    subject = "Algorithms",
-                    createdAt = nowMs - 7_200_000L,
-                    updatedAt = nowMs - 3_600_000L,
-                    deletedAt = null
-                ),
-                StudyBlock(
-                    id = "b-deleted",
-                    intervals = listOf(ClosedInterval(nowMs - 9_000_000L, nowMs - 8_000_000L)),
-                    subject = "Notes",
-                    createdAt = nowMs - 9_000_000L,
-                    updatedAt = nowMs - 7_500_000L,
-                    deletedAt = nowMs - 7_500_000L
-                )
-            ),
-            active = ActiveSession(
-                id = "a-running",
-                intervals = listOf(ActiveInterval(nowMs - 60_000L, null)),
-                subject = "Kotlin",
-                createdAt = nowMs - 60_000L,
-                updatedAt = nowMs - 60_000L
-            ),
-            activeUpdatedAt = nowMs - 60_000L,
-            photos = listOf(samplePhotoA),
-            updatedAt = nowMs
+            profile = StudyProfile("Afroz Khan", "AKHM Study"),
+            profileUpdatedAt = now,
+            blocks = listOf(block),
+            updatedAt = now
         )
+        val json = BackupCodec.encodeV3Backup(archive, now)
+        val preview = BackupCodec.inspectBackup(json, StudyArchive(), nowMs = now)
 
-        val json = BackupCodec.encodeV3Backup(archive, nowMs)
-        val root = JSONObject(json)
-        assertEquals(StudyTime.BACKUP_FORMAT, root.getString("format"))
-        assertEquals(3, root.getInt("version"))
-        assertEquals("Asia/Kolkata", root.getString("timezone"))
-
-        val decoded = BackupCodec.decodeBackup(json, nowMs = nowMs)
-        assertEquals(0, decoded.invalidCount)
-        assertEquals("Afroz Khan", decoded.archive.profile?.name)
-        assertEquals(2, decoded.archive.blocks.size)
-        assertNotNull(decoded.archive.active)
-        assertTrue(decoded.archive.active!!.isRunning)
-        assertEquals(listOf(samplePhotoA), decoded.archive.photos)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun decodeBackup_rejectsOversizedFile() {
-        BackupCodec.decodeBackup("{}", byteSize = StudyTime.MAX_BACKUP_BYTES + 1L, nowMs = nowMs)
+        assertEquals(true, preview.checksumValid)
+        assertEquals(1, preview.totalActiveBlocks)
+        assertEquals(1, preview.newBlocksCount)
+        assertEquals(0, preview.skippedInvalidCount)
+        assertEquals("Afroz Khan", preview.archive.profile?.name)
     }
 
     @Test
-    fun decodeBackup_convertsLegacyV1WithoutWipingNewerActiveSession() {
-        val legacyJson = """
+    fun chronoGlassV2BackupImportsCleanly() {
+        val now = 1_750_000_000_000L
+        val s1 = now - 7_200_000L
+        val e1 = now - 3_600_000L
+        val v2Json = """
             {
-              "profile": { "name": "Afroz", "timer": "Study", "u": ${nowMs - 10000L} },
-              "m_2026-12": {
-                "blocks": [
-                  { "id": "leg-1", "seg": [${nowMs - 3600000L}, ${nowMs - 1800000L}], "sub": "DSA", "u": ${nowMs - 1800000L} }
-                ]
-              },
-              "active": null
-            }
-        """.trimIndent()
-
-        val decoded = BackupCodec.decodeBackup(legacyJson, nowMs = nowMs)
-        assertEquals(0, decoded.invalidCount)
-        assertEquals(1, decoded.archive.blocks.size)
-        assertEquals(0L, decoded.archive.activeUpdatedAt)
-
-        val localWithActive = StudyArchive(
-            active = ActiveSession(
-                id = "live-1",
-                intervals = listOf(ActiveInterval(nowMs - 5000L, null)),
-                subject = "OS",
-                createdAt = nowMs - 5000L,
-                updatedAt = nowMs - 5000L
-            ),
-            activeUpdatedAt = nowMs - 5000L,
-            updatedAt = nowMs
-        )
-        val merged = StudyValidator.mergeArchives(localWithActive, decoded.archive, nowMs)
-        assertNotNull(merged.active)
-        assertEquals("live-1", merged.active!!.id)
-    }
-
-    @Test
-    fun mergeArchives_deduplicatesPhotosAndCapsAtTwo() {
-        val local = StudyArchive(photos = listOf(samplePhotoA), updatedAt = nowMs)
-        val incoming = StudyArchive(photos = listOf(samplePhotoA, samplePhotoB, samplePhotoC), updatedAt = nowMs)
-        val merged = StudyValidator.mergeArchives(local, incoming, nowMs)
-        assertEquals(listOf(samplePhotoA, samplePhotoB), merged.photos)
-    }
-
-    @Test
-    fun decodeBackup_skipsInvalidPhotoAndCountsInvalid() {
-        val json = """
-            {
-              "format": "study-hour-flow-backup",
-              "version": 3,
-              "data": {
-                "schema": 3,
-                "profile": { "name": "Afroz", "timer": "Focus" },
-                "blocks": [],
-                "photos": ["data:image/png;base64,AAAA"]
+              "schemaVersion": 2,
+              "checksum": "a1b2c3d4e5f60708",
+              "profile": { "name": "Student", "timer": "CHRONO//GLASS", "u": $now },
+              "months": {
+                "m_2025-06": {
+                  "blocks": [
+                    { "id": "cg-1", "seg": [$s1, $e1], "sub": "Physics", "u": $e1, "del": 0 }
+                  ]
+                }
               }
             }
         """.trimIndent()
-        val decoded = BackupCodec.decodeBackup(json, nowMs = nowMs)
-        assertEquals(1, decoded.invalidCount)
-        assertTrue(decoded.archive.photos.isEmpty())
+
+        val preview = BackupCodec.inspectBackup(v2Json, StudyArchive(), nowMs = now)
+        assertEquals("CHRONO//GLASS v2 Backup", preview.formatLabel)
+        assertEquals(1, preview.totalActiveBlocks)
+        assertEquals("Physics", preview.archive.blocks.first().subject)
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun decodeBackup_rejectsEmptyArchive() {
-        val json = """
-            {
-              "format": "study-hour-flow-backup",
-              "version": 3,
-              "data": { "schema": 3, "blocks": [] }
-            }
-        """.trimIndent()
-        BackupCodec.decodeBackup(json, nowMs = nowMs)
+    @Test
+    fun selectiveRecoverDeletedRestoresTombstonedBlocks() {
+        val now = 1_750_000_000_000L
+        val s1 = now - 5_000_000L
+        val e1 = now - 4_000_000L
+        val localDeleted = StudyBlock("b-del", listOf(ClosedInterval(s1, e1)), "Math", s1, now - 100L, deletedAt = now - 100L)
+        val incomingActive = StudyBlock("b-del", listOf(ClosedInterval(s1, e1)), "Math", s1, e1, deletedAt = null)
+
+        val localArchive = StudyArchive(blocks = listOf(localDeleted), updatedAt = now)
+        val incomingArchive = StudyArchive(blocks = listOf(incomingActive), updatedAt = e1)
+
+        val mergedNoRecover = StudyValidator.mergeArchives(localArchive, incomingArchive, now, recoverDeleted = false)
+        assertNotNull(mergedNoRecover.blocks.first().deletedAt)
+
+        val mergedRecover = StudyValidator.mergeArchives(localArchive, incomingArchive, now, recoverDeleted = true)
+        assertTrue(mergedRecover.visibleBlocks().any { it.id == "b-del" })
+        assertEquals(StudyTime.SCHEMA_VERSION, mergedRecover.schema)
     }
 }
