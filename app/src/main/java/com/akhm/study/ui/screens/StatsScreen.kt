@@ -67,6 +67,13 @@ fun StatsScreen(
         String.format(Locale.US, "%.1f KB", vaultSizeBytes / 1024.0)
     }
 
+    val sortedMonths = remember(stats.months) {
+        stats.months.entries.sortedByDescending { it.key }.take(6)
+    }
+    val sortedSubjects = remember(stats.subjects) {
+        stats.subjects.entries.sortedByDescending { it.value }.take(8)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -88,7 +95,7 @@ fun StatsScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Digest ID: ${stats.digestHex.take(12).uppercase()}  •  ${stats.studiedDays} study day(s)",
+                    text = "Digest ID: ${stats.digestHex.take(12).uppercase()}  •  ${stats.studiedDaysCount} study day(s)",
                     color = palette.mute,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp
@@ -102,13 +109,13 @@ fun StatsScreen(
                 ) {
                     MetricTile(
                         label = "TODAY",
-                        value = StudyTime.formatDuration(stats.todayMs),
+                        value = StudyTime.formatDuration(stats.todayCombinedMs),
                         accent = palette.accent,
                         modifier = Modifier.weight(1f)
                     )
                     MetricTile(
                         label = "SESSIONS",
-                        value = stats.sessionCount.toString(),
+                        value = stats.blocks.size.toString(),
                         accent = palette.accent2,
                         modifier = Modifier.weight(1f)
                     )
@@ -120,13 +127,13 @@ fun StatsScreen(
                 ) {
                     MetricTile(
                         label = "CURRENT STREAK",
-                        value = "${stats.currentStreak}d",
+                        value = "${stats.currentStreakDays}d",
                         accent = palette.ok,
                         modifier = Modifier.weight(1f)
                     )
                     MetricTile(
                         label = "BEST STREAK",
-                        value = "${stats.bestStreak}d",
+                        value = "${stats.longestStreakDays}d",
                         accent = palette.sand,
                         modifier = Modifier.weight(1f)
                     )
@@ -135,25 +142,25 @@ fun StatsScreen(
         }
 
         // Monthly Breakdown
-        if (stats.months.isNotEmpty()) {
+        if (sortedMonths.isNotEmpty()) {
             GlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     HudSectionLabel(text = "Monthly Breakdown")
                     Spacer(Modifier.height(12.dp))
-                    val maxMonthMs = stats.months.maxOf { it.totalMs }.coerceAtLeast(1L)
-                    stats.months.take(6).forEach { m ->
-                        val frac = (m.totalMs.toFloat() / maxMonthMs.toFloat()).coerceIn(0.05f, 1f)
+                    val maxMonthMs = sortedMonths.maxOf { it.value }.coerceAtLeast(1L)
+                    sortedMonths.forEach { (month, totalMs) ->
+                        val frac = (totalMs.toFloat() / maxMonthMs.toFloat()).coerceIn(0.05f, 1f)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = StudyTime.formatMonthYear(m.month),
+                                text = StudyTime.formatMonthYear(month),
                                 color = palette.ink,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = StudyTime.formatDuration(m.totalMs),
+                                text = StudyTime.formatDuration(totalMs),
                                 color = palette.accent,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.Bold,
@@ -183,26 +190,26 @@ fun StatsScreen(
         }
 
         // Top Subjects
-        if (stats.subjects.isNotEmpty()) {
+        if (sortedSubjects.isNotEmpty()) {
             GlassPanel(modifier = Modifier.fillMaxWidth(), cornerRadius = 22.dp) {
                 Column(modifier = Modifier.padding(18.dp)) {
                     HudSectionLabel(text = "Top Subjects")
                     Spacer(Modifier.height(12.dp))
-                    val maxSubMs = stats.subjects.maxOf { it.totalMs }.coerceAtLeast(1L)
-                    stats.subjects.take(8).forEach { s ->
-                        val frac = (s.totalMs.toFloat() / maxSubMs.toFloat()).coerceIn(0.05f, 1f)
+                    val maxSubMs = sortedSubjects.maxOf { it.value }.coerceAtLeast(1L)
+                    sortedSubjects.forEach { (subject, totalMs) ->
+                        val frac = (totalMs.toFloat() / maxSubMs.toFloat()).coerceIn(0.05f, 1f)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = s.subject,
+                                text = subject,
                                 color = palette.ink,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f)
                             )
                             Text(
-                                text = "${StudyTime.formatDuration(s.totalMs)} (${s.sessions})",
+                                text = StudyTime.formatDuration(totalMs),
                                 color = palette.sandTop,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
